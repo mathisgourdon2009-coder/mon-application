@@ -874,39 +874,75 @@ function currentMapCenter() {
   return { latitude: center.lat, longitude: center.lng };
 }
 
-function mapCenterMatches(first, second) {
-  return Math.abs(first.latitude - second.latitude) < 0.06 &&
-    Math.abs(first.longitude - second.longitude) < 0.08;
+function currentMapBounds() {
+  const bounds = weatherMap.getBounds();
+  return {
+    south: bounds.getSouth(),
+    north: bounds.getNorth(),
+    west: bounds.getWest(),
+    east: bounds.getEast()
+  };
 }
 
-function forecastGridCoordinates(center) {
+function mapViewMatches(data) {
+  if (!data || data.zoom !== weatherMap.getZoom()) return false;
+  const center = currentMapCenter();
+  const bounds = currentMapBounds();
+  const centerLatTolerance = data.latitudeStep * 0.15;
+  const centerLngTolerance = data.longitudeStep * 0.15;
+  const boundsLatitudeSpan = bounds.north - bounds.south;
+  const boundsLongitudeSpan = bounds.east - bounds.west;
+  return Math.abs(center.latitude - data.center.latitude) <= centerLatTolerance &&
+    Math.abs(center.longitude - data.center.longitude) <= centerLngTolerance &&
+    Math.abs(boundsLatitudeSpan - data.viewLatitudeSpan) <= data.viewLatitudeSpan * 0.1 &&
+    Math.abs(boundsLongitudeSpan - data.viewLongitudeSpan) <= data.viewLongitudeSpan * 0.1;
+}
+
+function forecastGridCoordinates() {
+  const bounds = currentMapBounds();
+  const viewLatitudeSpan = Math.max(bounds.north - bounds.south, 0.001);
+  const viewLongitudeSpan = Math.max(bounds.east - bounds.west, 0.001);
+  const latitudePadding = viewLatitudeSpan * 0.05;
+  const longitudePadding = viewLongitudeSpan * 0.05;
+  const south = bounds.south - latitudePadding;
+  const west = bounds.west - longitudePadding;
+  const latitudeSpan = viewLatitudeSpan + latitudePadding * 2;
+  const longitudeSpan = viewLongitudeSpan + longitudePadding * 2;
   const points = [];
-  const count = 7;
-  const latRadius = 0.16;
-  const lonRadius = 0.22 / Math.max(Math.cos(center.latitude * Math.PI / 180), 0.5);
+  const count = 9;
+  const latitudeStep = latitudeSpan / count;
+  const longitudeStep = longitudeSpan / count;
   for (let row = 0; row < count; row++) {
-    const latitude = center.latitude - latRadius + (2 * latRadius * row) / (count - 1);
     for (let column = 0; column < count; column++) {
-      const longitude = center.longitude - lonRadius + (2 * lonRadius * column) / (count - 1);
+      const latitude = south + latitudeStep * (row + 0.5);
+      const longitude = west + longitudeStep * (column + 0.5);
       points.push({ latitude, longitude });
     }
   }
-  return points;
+  return {
+    points,
+    center: currentMapCenter(),
+    latitudeStep,
+    longitudeStep,
+    viewLatitudeSpan,
+    viewLongitudeSpan,
+    zoom: weatherMap.getZoom()
+  };
 }
 
 async function loadMapForecast(force = false) {
   if (!weatherMap || (mapForecastPromise && !force)) return mapForecastPromise;
-  const center = currentMapCenter();
   if (!force && mapForecastData?.model === $('weatherSource').value &&
-      mapCenterMatches(mapForecastData.center, center)) {
+      mapViewMatches(mapForecastData)) {
     loadForecastOverlay();
     return;
   }
 
   const model = $('weatherSource').value;
-  const points = forecastGridCoordinates(center);
+  const grid = forecastGridCoordinates();
+  const { points } = grid;
   const id = ++mapForecastRequestId;
-  mapStatus('Chargement des prévisions Open‑Meteo sur 49 points autour de la carte…');
+  mapStatus('Chargement des prévisions Open‑Meteo pour couvrir toute la carte…');
 
   mapForecastPromise = (async () => {
     try {
@@ -926,15 +962,15 @@ async function loadMapForecast(force = false) {
         throw new Error('Les prévisions cartographiques reçues sont incomplètes.');
       }
       if (id !== mapForecastRequestId || model !== $('weatherSource').value) return;
-      mapForecastData = { model, center, points, locations, times: locations[0].hourly.time };
+      mapForecastData = { model, ...grid, points, locations, times: locations[0].hourly.time };
       if (mapLayerKey() !== 'radar' && !MARINE_LAYER_KEYS.has(mapLayerKey())) {
         $('mapTimeline').max = String(Math.max(0, mapForecastData.times.length - 1));
         $('mapTimeline').value = '0';
         mapTimelineMode = 'forecast';
         updateMapTimeLabel();
         loadForecastOverlay();
-        mapStatus('Prévisions Open‑Meteo chargées : 49 points et ' +
-          mapForecastData.times.length + ' pas horaires autour du centre de la carte.');
+        mapStatus('Prévisions Open‑Meteo affichées sur toute la carte, avec ' +
+          points.length + ' zones et ' + mapForecastData.times.length + ' pas horaires.');
       }
     } catch (error) {
       if (id !== mapForecastRequestId) return;
@@ -943,7 +979,7 @@ async function loadMapForecast(force = false) {
       if (id === mapForecastRequestId) {
         mapForecastPromise = null;
         if (mapLayerKey() !== 'radar' && !MARINE_LAYER_KEYS.has(mapLayerKey()) &&
-            !mapCenterMatches(center, currentMapCenter())) loadMapForecast();
+            !mapViewMatches(grid)) loadMapForecast();
       }
     }
   })();
@@ -952,15 +988,15 @@ async function loadMapForecast(force = false) {
 
 async function loadMarineForecast(force = false) {
   if (!weatherMap || (marineForecastPromise && !force)) return marineForecastPromise;
-  const center = currentMapCenter();
-  if (!force && marineForecastData && mapCenterMatches(marineForecastData.center, center)) {
+  if (!force && marineForecastData && mapViewMatches(marineForecastData)) {
     loadMarineOverlay();
     return;
   }
 
-  const points = forecastGridCoordinates(center);
+  const grid = forecastGridCoordinates();
+  const { points } = grid;
   const id = ++marineForecastRequestId;
-  mapStatus('Chargement des prévisions marines Open‑Meteo autour du centre de la carte…');
+  mapStatus('Chargement des prévisions marines Open‑Meteo sur toute la carte…');
   marineForecastPromise = (async () => {
     try {
       const params = new URLSearchParams({
@@ -983,7 +1019,7 @@ async function loadMarineForecast(force = false) {
         throw new Error('Les prévisions marines reçues sont incomplètes.');
       }
       if (id !== marineForecastRequestId) return;
-      marineForecastData = { center, points, locations, times: locations[0].hourly.time };
+      marineForecastData = { ...grid, points, locations, times: locations[0].hourly.time };
       if (MARINE_LAYER_KEYS.has(mapLayerKey())) {
         $('mapTimeline').max = String(Math.max(0, marineForecastData.times.length - 1));
         $('mapTimeline').value = '0';
@@ -998,7 +1034,7 @@ async function loadMarineForecast(force = false) {
     } finally {
       if (id === marineForecastRequestId) {
         marineForecastPromise = null;
-        if (MARINE_LAYER_KEYS.has(mapLayerKey()) && !mapCenterMatches(center, currentMapCenter())) {
+        if (MARINE_LAYER_KEYS.has(mapLayerKey()) && !mapViewMatches(grid)) {
           loadMarineForecast();
         }
       }
@@ -1111,7 +1147,7 @@ function loadMarineOverlay() {
     return;
   }
   mapStatus('Prévisions marines Open‑Meteo affichées sur ' + valueCount +
-    ' points océaniques. Les zones à terre, sans données, restent transparentes.');
+    ' zones océaniques. Les zones à terre, sans données, restent transparentes.');
 }
 
 function drawGridOverlay(forecastData, layerKey) {
@@ -1126,10 +1162,8 @@ function drawGridOverlay(forecastData, layerKey) {
 
   const hourIndex = Math.min(Number($('mapTimeline').value), forecastData.times.length - 1);
   const { points, locations } = forecastData;
-  const count = 7;
-  const latStep = 0.32 / (count - 1);
-  const centerLatitude = forecastData.center.latitude;
-  const lonStep = (0.44 / Math.max(Math.cos(centerLatitude * Math.PI / 180), 0.5)) / (count - 1);
+  const latStep = forecastData.latitudeStep;
+  const lonStep = forecastData.longitudeStep;
   const renderer = L.canvas();
   forecastLayer = L.layerGroup();
   let valueCount = 0;

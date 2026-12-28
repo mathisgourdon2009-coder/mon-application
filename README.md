@@ -37,7 +37,8 @@ sélecteur règle la limite de son extrapolation à 15 minutes, 30 minutes ou
 1 heure, si RainViewer fournit des images jusqu'à cette échéance. Le radar
 reste visible en zoomant, mais son niveau de détail maximal dépend des images
 sources. Les autres cartes sont des
-prévisions Open-Meteo horaires sur sept jours, échantillonnées sur 49 points :
+prévisions Open-Meteo horaires sur sept jours, échantillonnées sur 81 zones
+calculées pour couvrir la partie visible de la carte :
 probabilité et quantité de précipitations, température et ressenti, nuages,
 vent et rafales, humidité, point de rosée, pression, UV et neige. Elles ne
 représentent pas des observations radar.
