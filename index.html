@@ -108,20 +108,14 @@
     <section id="weather" class="hidden">
       <div class="page-title"><h1>🌤️ Météo</h1></div>
       <div class="weather-page-toolbar">
-        <label for="weatherSource">Modèle météo</label>
-        <select id="weatherSource">
-          <option value="meteofrance_seamless" selected>Météo‑France combiné (AROME + ARPEGE)</option>
-          <option value="best_match">Meilleur modèle Open‑Meteo (automatique)</option>
-          <option value="arome_seamless">AROME (détail local, court terme)</option>
-          <option value="arpege_world">ARPEGE (plus large, plus longue échéance)</option>
-        </select>
+        <strong>Modèle météo : synthèse multi-modèles automatique</strong>
         <button id="refreshWeather" type="button">Actualiser</button>
       </div>
-      <p id="modelExplanation" class="model-explanation">Le modèle combiné enchaîne AROME et ARPEGE selon le lieu et l’échéance. Les données sont fournies par Open‑Meteo, pas par une connexion directe à l’API officielle de Météo‑France.</p>
+      <p id="modelExplanation" class="model-explanation">Synthèse calculée à partir des modèles Météo‑France (AROME + ARPEGE), ECMWF, ICON et GFS disponibles via Open‑Meteo. Les données ne proviennent pas d’une connexion directe à l’API officielle de Météo‑France.</p>
       <div id="weatherError" class="weather-error hidden" role="alert"></div>
       <div class="section-card radar-card">
         <h2>🗺️ Radar et carte des prévisions</h2>
-        <p class="radar-intro">Le radar couvre toute la carte visible : faites-la glisser pour explorer d’autres régions et zoomez sans perdre la couche radar. Les couleurs n’apparaissent que là où des précipitations sont observées ; le reste reste transparent sur le fond de carte. Il montre aussi une courte extrapolation quand elle est disponible. Choisissez jusqu’à combien de temps à l’avance afficher cette extrapolation. Les autres couches sont des prévisions Open‑Meteo qui couvrent maintenant toute la zone visible.</p>
+        <p class="radar-intro">Le radar couvre toute la carte visible : faites-la glisser pour explorer d’autres régions et zoomez sans perdre la couche radar. Les couleurs n’apparaissent que là où des précipitations sont observées ; le reste reste transparent sur le fond de carte. Il montre aussi une courte extrapolation quand elle est disponible. Choisissez jusqu’à combien de temps à l’avance afficher cette extrapolation. Les autres couches utilisent automatiquement la même synthèse multi-modèles et couvrent toute la zone visible.</p>
         <div class="radar-controls">
           <label id="radarAdvanceControl" for="radarAdvance">Prévision radar jusqu’à
             <select id="radarAdvance">

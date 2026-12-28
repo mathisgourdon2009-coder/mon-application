@@ -16,8 +16,9 @@ Ouvrir ensuite <http://127.0.0.1:4174/>. Pour arrêter le serveur, utiliser
 pourrait rendre le serveur accessible depuis d’autres appareils du réseau.
 
 La météo récupère des prévisions réelles auprès d’Open-Meteo et nécessite une
-connexion Internet. Les modèles AROME et ARPEGE sont proposés via Open-Meteo ;
-il ne s’agit pas d’un appel direct à l’API officielle de Météo-France. Le
+connexion Internet. Les modèles Météo-France, ECMWF, ICON et GFS sont utilisés
+dans une synthèse ; il ne s’agit pas d’un appel direct à l’API officielle de
+Météo-France. Le
 calendrier, lui, conserve ses événements dans le stockage local du navigateur.
 Les éléments ajoutés au calendrier peuvent être classés par couleur ; seuls les
 éléments « Défi du jour » apparaissent sur l’accueil. Les défis réussis sont
@@ -26,19 +27,25 @@ jours en renseignant ses dates de début et de fin. L’accueil félicite la
 personne lorsque tous les défis prévus pour la journée sont terminés, sans
 afficher à l’avance ceux du lendemain.
 
-Le modèle météo sélectionné par défaut est `meteofrance_seamless` : Open-Meteo
-enchaîne AROME (détail régional, courte échéance) et ARPEGE (prévisions à plus
-grande échéance). Il est également possible de choisir « Meilleur modèle
-Open-Meteo » ou un modèle séparé. Toutes ces données passent par Open-Meteo ;
-aucune n’est récupérée par un appel direct à l’API officielle de Météo-France.
+L’application présente un modèle unique : une synthèse pondérée calculée à
+partir de `meteofrance_seamless` (AROME puis ARPEGE), `ecmwf_ifs025`,
+`icon_seamless` et `ncep_gfs_seamless`. Météo-France et ICON ont plus de poids à
+moins de 48 heures ; ECMWF et GFS pèsent davantage ensuite. Les températures,
+précipitations et autres valeurs numériques sont combinées par moyenne
+pondérée ; le code météo utilise le résultat le plus représenté selon ces
+poids. Ces poids sont un choix de l’application, pas une calibration
+statistique validée ; la synthèse ne garantit donc pas d’être toujours plus
+exacte que chaque modèle pris séparément. Tout est fourni par Open-Meteo, pas
+par l’API officielle de Météo-France.
 Le radar animé RainViewer couvre la zone visible de la carte, que l'on peut
 déplacer librement. Il concerne les précipitations observées récemment ; le
 sélecteur règle la limite de son extrapolation à 15 minutes, 30 minutes ou
 1 heure, si RainViewer fournit des images jusqu'à cette échéance. Le radar
 reste visible en zoomant, mais son niveau de détail maximal dépend des images
-sources. Les autres cartes sont des
-prévisions Open-Meteo horaires sur sept jours, échantillonnées sur 81 zones
-calculées pour couvrir la partie visible de la carte :
+sources. Les autres cartes sont des prévisions Open-Meteo horaires sur sept
+jours, calculées sur 9×9 à 13×13 zones selon le zoom pour couvrir la partie
+visible de la carte. Elles utilisent automatiquement la même synthèse de
+modèles, sans choix de source à refaire :
 probabilité et quantité de précipitations, température et ressenti, nuages,
 vent et rafales, humidité, point de rosée, pression, UV et neige. Elles ne
 représentent pas des observations radar.

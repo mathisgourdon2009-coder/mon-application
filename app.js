@@ -393,6 +393,35 @@ const WEATHER_CODES = {
   99: ['Orages avec grêle', '⛈️']
 };
 
+const FORECAST_MODELS = [
+  { id: 'meteofrance_seamless', label: 'Météo‑France (AROME + ARPEGE)', near: 0.4, far: 0.25 },
+  { id: 'ecmwf_ifs025', label: 'ECMWF IFS', near: 0.25, far: 0.4 },
+  { id: 'icon_seamless', label: 'DWD ICON', near: 0.25, far: 0.2 },
+  { id: 'ncep_gfs_seamless', label: 'NOAA GFS', near: 0.1, far: 0.15 }
+];
+const FORECAST_MODEL_IDS = FORECAST_MODELS.map(model => model.id);
+const FORECAST_MODEL_KEY = 'multi-model-consensus-v1';
+const CURRENT_VARIABLES = [
+  'temperature_2m', 'apparent_temperature', 'relative_humidity_2m',
+  'precipitation', 'rain', 'weather_code', 'wind_speed_10m', 'wind_gusts_10m'
+];
+const HOURLY_VARIABLES = [
+  'temperature_2m', 'apparent_temperature', 'precipitation_probability',
+  'precipitation', 'rain', 'weather_code', 'wind_speed_10m',
+  'wind_gusts_10m', 'relative_humidity_2m'
+];
+const DAILY_VARIABLES = [
+  'weather_code', 'temperature_2m_max', 'temperature_2m_min',
+  'precipitation_sum', 'precipitation_probability_max',
+  'wind_speed_10m_max', 'wind_gusts_10m_max'
+];
+const MAP_FORECAST_VARIABLES = [
+  'precipitation_probability', 'precipitation', 'temperature_2m',
+  'apparent_temperature', 'cloud_cover', 'wind_speed_10m',
+  'wind_gusts_10m', 'relative_humidity_2m', 'dew_point_2m',
+  'pressure_msl', 'uv_index', 'snowfall'
+];
+
 let weatherData = null;
 let weatherLoadPromise = null;
 let weatherLoadModel = null;
@@ -457,25 +486,85 @@ function metric(label, value) {
   return '<div class="metric"><span>' + label + '</span><strong>' + value + '</strong></div>';
 }
 
-function buildWeatherUrl(model) {
+function buildWeatherUrl() {
   const location = activeWeatherLocation();
   const params = new URLSearchParams({
     latitude: location.latitude,
     longitude: location.longitude,
     timezone: 'Europe/Paris',
     forecast_days: '7',
-    models: model,
-    current: 'temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,rain,weather_code,wind_speed_10m,wind_gusts_10m',
-    hourly: 'temperature_2m,apparent_temperature,precipitation_probability,precipitation,rain,weather_code,wind_speed_10m,wind_gusts_10m,relative_humidity_2m',
-    daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max'
+    models: FORECAST_MODEL_IDS.join(','),
+    current: CURRENT_VARIABLES.join(','),
+    hourly: HOURLY_VARIABLES.join(','),
+    daily: DAILY_VARIABLES.join(',')
   });
   return 'https://api.open-meteo.com/v1/forecast?' + params.toString();
 }
 
+function weightedModelValue(section, variable, index = null, leadHours = 0) {
+  const values = FORECAST_MODELS.flatMap(model => {
+    const series = section[variable + '_' + model.id];
+    const value = index === null ? series : series?.[index];
+    return Number.isFinite(value)
+      ? [{ value, weight: leadHours <= 48 ? model.near : model.far }]
+      : [];
+  });
+  if (!values.length) return null;
+  const totalWeight = values.reduce((total, entry) => total + entry.weight, 0);
+  return values.reduce((total, entry) => total + entry.value * entry.weight, 0) / totalWeight;
+}
+
+function weightedWeatherCode(section, index = null, leadHours = 0) {
+  const weights = new Map();
+  FORECAST_MODELS.forEach(model => {
+    const series = section['weather_code_' + model.id];
+    const value = index === null ? series : series?.[index];
+    if (!Number.isFinite(value)) return;
+    const weight = leadHours <= 48 ? model.near : model.far;
+    const code = Math.round(value);
+    weights.set(code, (weights.get(code) || 0) + weight);
+  });
+  return [...weights.entries()].sort((first, second) => second[1] - first[1])[0]?.[0] ?? null;
+}
+
+function combineModelSection(section, variables, isDaily = false) {
+  if (!section) return null;
+  const combined = { time: section.time };
+  variables.forEach(variable => {
+    if (variable === 'weather_code') {
+      if (Array.isArray(section.time)) {
+        combined[variable] = section.time.map((_, index) =>
+          weightedWeatherCode(section, index, index * (isDaily ? 24 : 1)));
+      } else {
+        combined[variable] = weightedWeatherCode(section);
+      }
+      return;
+    }
+    if (Array.isArray(section.time)) {
+      combined[variable] = section.time.map((_, index) => {
+        const leadHours = index * (isDaily ? 24 : 1);
+        return weightedModelValue(section, variable, index, leadHours);
+      });
+    } else {
+      combined[variable] = weightedModelValue(section, variable);
+    }
+  });
+  return combined;
+}
+
+function combineModelForecast(data) {
+  return {
+    ...data,
+    current: combineModelSection(data.current, CURRENT_VARIABLES),
+    hourly: combineModelSection(data.hourly, HOURLY_VARIABLES),
+    daily: combineModelSection(data.daily, DAILY_VARIABLES, true)
+  };
+}
+
 async function loadWeather(force = false) {
-  const model = $('weatherSource').value;
+  const model = FORECAST_MODEL_KEY;
   const requestUsesPosition = Boolean(userPosition);
-  const cacheKey = requestUsesPosition ? null : 'monapp-weather-v1-' + model;
+  const cacheKey = requestUsesPosition ? null : 'monapp-weather-v2-' + model;
 
   if (!force && weatherData && weatherData.model === model) return;
   if (!force && weatherLoadPromise && weatherLoadModel === model) return weatherLoadPromise;
@@ -490,22 +579,26 @@ async function loadWeather(force = false) {
         try {
           const cached = JSON.parse(localStorage.getItem(cacheKey));
           if (cached && cached.data && Date.now() - cached.savedAt < 30 * 60 * 1000 &&
-              requestId === weatherRequestId && $('weatherSource').value === model) {
+              requestId === weatherRequestId) {
             renderWeather(cached.data, model);
           }
         } catch (error) {}
       }
 
-      const response = await fetch(buildWeatherUrl(model), { cache: 'no-store' });
+      const response = await fetch(buildWeatherUrl(), { cache: 'no-store' });
       if (!response.ok) throw new Error('Le service météo a répondu avec une erreur');
-      const data = await response.json();
-      if (!data.current || !data.hourly || !data.daily) throw new Error('Les données météo sont incomplètes');
+      const data = combineModelForecast(await response.json());
+      if (!Number.isFinite(data.current?.temperature_2m) ||
+          !Number.isFinite(data.hourly?.temperature_2m?.[0]) ||
+          !data.daily?.time?.length) {
+        throw new Error('Aucun modèle n’a fourni assez de données météo pour établir une synthèse.');
+      }
 
       if (cacheKey) localStorage.setItem(cacheKey, JSON.stringify({ savedAt: Date.now(), data }));
-      if (requestId !== weatherRequestId || $('weatherSource').value !== model) return;
+      if (requestId !== weatherRequestId) return;
       renderWeather(data, model);
     } catch (error) {
-      if (requestId !== weatherRequestId || $('weatherSource').value !== model) return;
+      if (requestId !== weatherRequestId) return;
       if ((!weatherData || weatherData.model !== model) && cacheKey) {
         try {
           const cached = JSON.parse(localStorage.getItem(cacheKey));
@@ -607,28 +700,22 @@ function renderWeather(data, model) {
     '</div>' +
     '<div class="section-card"><h2>Prévisions heure par heure</h2><div class="hourly-scroll">' + hourlyCards + '</div></div>' +
     '<div class="section-card"><h2>Prochains jours</h2><div class="daily-grid">' + dailyCards + '</div></div>' +
-    '<p class="source-note">Données fournies par <strong>Open-Meteo</strong>, avec le modèle choisi : ' + sourceLabel(model) + '. ' +
-    'AROME et ARPEGE sont des modèles météorologiques mis à disposition via Open-Meteo ; ils ne sont pas présentés comme une connexion directe à une API officielle de Météo-France. ' +
+    '<p class="source-note">Données fournies par <strong>Open-Meteo</strong> : ' + sourceLabel(model) + '. ' +
+    'AROME et ARPEGE sont des modèles météorologiques mis à disposition via Open-Meteo ; ce n’est pas une connexion directe à l’API officielle de Météo-France. ' +
     'Dernière récupération : ' + new Date().toLocaleString('fr-FR') + '.</p>';
 
 }
 
 function sourceLabel(model) {
-  if (model === 'meteofrance_seamless') return 'AROME + ARPEGE via Open-Meteo';
-  if (model === 'arome_seamless') return 'AROME via Open-Meteo';
-  if (model === 'arpege_world') return 'ARPEGE via Open-Meteo';
-  return 'Meilleur modèle via Open-Meteo';
+  if (model === FORECAST_MODEL_KEY) {
+    return 'Synthèse pondérée ' + FORECAST_MODELS.map(source => source.label).join(', ');
+  }
+  return 'Modèles via Open‑Meteo';
 }
 
 function updateModelExplanation() {
-  const model = $('weatherSource').value;
-  const explanations = {
-    best_match: 'Open‑Meteo choisit automatiquement, parmi les modèles disponibles, celui qui convient le mieux au lieu et à la période. Ce n’est pas une moyenne des modèles.',
-    meteofrance_seamless: 'Le modèle combiné Météo‑France enchaîne AROME pour le détail régional à courte échéance et ARPEGE pour prolonger les prévisions. Il est fourni par Open‑Meteo ; ce n’est pas un appel direct à l’API officielle de Météo‑France.',
-    arome_seamless: 'AROME est un modèle régional à mailles fines de Météo‑France, utile pour le détail local à courte échéance. Sa portée de prévision est plus courte. Les données arrivent ici via Open‑Meteo.',
-    arpege_world: 'ARPEGE est un modèle de Météo‑France à couverture mondiale, utile pour suivre l’évolution à plus grande échéance ; le détail local est moins fin qu’AROME. Les données arrivent ici via Open‑Meteo.'
-  };
-  $('modelExplanation').textContent = explanations[model] || explanations.best_match;
+  $('modelExplanation').textContent =
+    'Cette synthèse combine Météo‑France (AROME + ARPEGE), ECMWF IFS, DWD ICON et NOAA GFS via Open‑Meteo. Jusqu’à 48 h, Météo‑France et ICON pèsent davantage ; au-delà, le poids d’ECMWF augmente. Ces poids sont un choix de l’application, pas une calibration validée : la synthèse reste une estimation, pas une prévision officielle ni un appel direct à l’API de Météo‑France.';
 }
 
 const MAP_LAYERS = {
@@ -909,7 +996,8 @@ function forecastGridCoordinates() {
   const latitudeSpan = viewLatitudeSpan + latitudePadding * 2;
   const longitudeSpan = viewLongitudeSpan + longitudePadding * 2;
   const points = [];
-  const count = 9;
+  const zoom = weatherMap.getZoom();
+  const count = zoom >= 13 ? 13 : zoom >= 10 ? 11 : 9;
   const latitudeStep = latitudeSpan / count;
   const longitudeStep = longitudeSpan / count;
   for (let row = 0; row < count; row++) {
@@ -926,19 +1014,19 @@ function forecastGridCoordinates() {
     longitudeStep,
     viewLatitudeSpan,
     viewLongitudeSpan,
-    zoom: weatherMap.getZoom()
+    zoom,
   };
 }
 
 async function loadMapForecast(force = false) {
   if (!weatherMap || (mapForecastPromise && !force)) return mapForecastPromise;
-  if (!force && mapForecastData?.model === $('weatherSource').value &&
+  if (!force && mapForecastData?.model === FORECAST_MODEL_KEY &&
       mapViewMatches(mapForecastData)) {
     loadForecastOverlay();
     return;
   }
 
-  const model = $('weatherSource').value;
+  const model = FORECAST_MODEL_KEY;
   const grid = forecastGridCoordinates();
   const { points } = grid;
   const id = ++mapForecastRequestId;
@@ -951,17 +1039,21 @@ async function loadMapForecast(force = false) {
         longitude: points.map(point => point.longitude.toFixed(4)).join(','),
         timezone: 'Europe/Paris',
         forecast_days: '7',
-        models: model,
-        hourly: 'precipitation_probability,precipitation,temperature_2m,apparent_temperature,cloud_cover,wind_speed_10m,wind_gusts_10m,relative_humidity_2m,dew_point_2m,pressure_msl,uv_index,snowfall'
+        models: FORECAST_MODEL_IDS.join(','),
+        hourly: MAP_FORECAST_VARIABLES.join(',')
       });
       const response = await fetch('https://api.open-meteo.com/v1/forecast?' + params, { cache: 'no-store' });
       if (!response.ok) throw new Error('Open‑Meteo a refusé la demande de prévision cartographique.');
       const responseData = await response.json();
-      const locations = Array.isArray(responseData) ? responseData : [responseData];
+      const sourceLocations = Array.isArray(responseData) ? responseData : [responseData];
+      const locations = sourceLocations.map(location => ({
+        ...location,
+        hourly: combineModelSection(location.hourly, MAP_FORECAST_VARIABLES)
+      }));
       if (locations.length !== points.length || locations.some(location => !location.hourly?.time?.length)) {
         throw new Error('Les prévisions cartographiques reçues sont incomplètes.');
       }
-      if (id !== mapForecastRequestId || model !== $('weatherSource').value) return;
+      if (id !== mapForecastRequestId) return;
       mapForecastData = { model, ...grid, points, locations, times: locations[0].hourly.time };
       if (mapLayerKey() !== 'radar' && !MARINE_LAYER_KEYS.has(mapLayerKey())) {
         $('mapTimeline').max = String(Math.max(0, mapForecastData.times.length - 1));
@@ -1249,7 +1341,7 @@ function selectMapLayer() {
     loadMarineForecast();
     return;
   }
-  if (mapForecastData?.model === $('weatherSource').value) {
+  if (mapForecastData?.model === FORECAST_MODEL_KEY) {
     loadForecastOverlay();
   } else {
     loadMapForecast(true);
@@ -1353,19 +1445,6 @@ $('refreshMap').addEventListener('click', () => {
   loadActiveMapLayer();
 });
 
-$('weatherSource').addEventListener('change', () => {
-  updateModelExplanation();
-  if (weatherData && weatherData.model !== $('weatherSource').value) {
-    weatherData = null;
-    $('homeWeather').innerHTML = '<span>Chargement de la météo…</span>';
-    $('weatherDetail').innerHTML = '';
-  }
-  loadWeather(true);
-  if (weatherMap) {
-    mapForecastData = null;
-    loadActiveMapLayer();
-  }
-});
 $('refreshWeather').addEventListener('click', () => loadWeather(true));
 
 updateModelExplanation();
