@@ -5,12 +5,13 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#101827">
   <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <title>Mon Application</title>
   <style>
-    :root{--ink:#15233a;--muted:#66758a;--blue:#2473d1;--panel:#fff;--line:#dfe6ef;--page:#f3f6fb}
+    :root{--ink:#15233a;--muted:#66758a;--blue:#2473d1;--panel:#ffffffed;--line:#dfe6ef;--page:#eaf1fa;--accent:#386fa7}
     *{box-sizing:border-box}
-    body{font:16px system-ui,-apple-system,sans-serif;margin:0;background:var(--page);color:var(--ink)}
-    header{background:#101827;color:#fff;padding:18px 22px;font-size:20px;font-weight:750}
+    body{font:16px system-ui,-apple-system,sans-serif;margin:0;background:radial-gradient(ellipse at 10% 5%,#dceafa 0,transparent 35%),radial-gradient(ellipse at 92% 30%,#e0efe8 0,transparent 32%),linear-gradient(145deg,#f6f8fc,#eaf1fa);background-attachment:fixed;color:var(--ink)}
+    header{background:linear-gradient(115deg,#18334d,#315d7a 65%,#4c7a8a);color:#fff;padding:18px 22px;font-size:20px;font-weight:750;box-shadow:0 6px 20px #18334d24}
     main{width:min(1100px,100%);margin:auto;padding:20px 16px 110px;min-height:65vh}
     button,input,select{font:inherit}
     button{padding:10px 12px;border:1px solid #ccd7e6;border-radius:10px;background:#eef4fc;color:var(--ink);cursor:pointer}
@@ -30,9 +31,23 @@
     .weather-summary .metric span{color:#eef6ff}
     .metric strong{display:block;margin-top:3px;font-size:16px}
     .weather-page-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}
-    .weather-page-toolbar select{padding:9px;border:1px solid var(--line);border-radius:9px;background:#fff}
-    .section-card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:12px}
+    .weather-page-toolbar select{flex:1 1 240px;min-width:0;max-width:100%;padding:9px;border:1px solid var(--line);border-radius:9px;background:#fff}
+    .model-explanation{color:var(--muted);font-size:13px;line-height:1.55;margin:-3px 0 12px}
+    .section-card{background:var(--panel);border:1px solid #ffffffd9;border-radius:18px;padding:16px;margin-top:12px;box-shadow:0 10px 30px #233c5912;backdrop-filter:blur(8px)}
     .section-card h2{margin:0 0 12px;font-size:18px}
+    .radar-card{padding:18px}
+    .radar-intro{color:var(--muted);font-size:13px;line-height:1.5;margin:0 0 12px}
+    .radar-controls{display:flex;align-items:end;gap:9px;flex-wrap:wrap;margin:12px 0}
+    .radar-controls label{display:grid;gap:5px;font-size:13px;font-weight:650}
+    .radar-controls select{max-width:100%;padding:9px;border:1px solid var(--line);border-radius:9px;background:#fff}
+    .timeline-control{display:flex;align-items:center;gap:10px;margin:12px 0}
+    .timeline-control input{flex:1;min-width:100px;accent-color:var(--blue)}
+    #weatherMap{height:min(62vh,520px);min-height:320px;border:1px solid #d6e0e9;border-radius:14px;overflow:hidden;background:linear-gradient(135deg,#e1edf0,#edf2e8)}
+    .radar-legend{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--muted)}
+    .legend-gradient{width:min(180px,45vw);height:10px;border-radius:99px;background:linear-gradient(90deg,#d9efff,#2185e5,#f4d94c,#e44446)}
+    .map-status{padding:9px 11px;margin:10px 0;border-radius:9px;background:#eef5fc;color:#36516b;font-size:13px;line-height:1.45}
+    .map-status.error{background:#fff1f1;color:#8e2d2d}
+    .map-attribution-note{color:var(--muted);font-size:12px;line-height:1.5;margin:9px 0 0}
     .hourly-scroll,.daily-grid{display:flex;gap:9px;overflow-x:auto;padding-bottom:5px}
     .hour-card{min-width:112px;border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center}
     .hour-card strong{display:block;font-size:19px}
@@ -40,7 +55,7 @@
     .day-card .temps{font-size:20px;font-weight:750}
     .weather-error{border:1px solid #efb9b9;background:#fff1f1;color:#8e2d2d;border-radius:12px;padding:12px;margin-top:12px}
     .source-note{color:var(--muted);font-size:13px;line-height:1.5;margin:10px 2px 0}
-    .daily-goals{background:#fff;border:1px solid var(--line);border-radius:18px;padding:17px;margin-top:16px;box-shadow:0 8px 24px #263e5a0d}
+    .daily-goals{background:#ffffffed;border:1px solid #ffffffd9;border-radius:18px;padding:17px;margin-top:16px;box-shadow:0 10px 28px #233c5912;backdrop-filter:blur(8px)}
     .daily-goals-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
     .daily-goals h2{margin:0;font-size:19px}
     .daily-goals-date,.daily-goals-progress{color:var(--muted);font-size:13px}
@@ -93,15 +108,51 @@
     <section id="weather" class="hidden">
       <div class="page-title"><h1>🌤️ Météo</h1></div>
       <div class="weather-page-toolbar">
-        <label for="weatherSource">Source</label>
+        <label for="weatherSource">Modèle météo</label>
         <select id="weatherSource">
-          <option value="best_match">Meilleur modèle</option>
-          <option value="arome_seamless">AROME</option>
-          <option value="arpege_world">ARPEGE</option>
+          <option value="best_match">Meilleur modèle (automatique)</option>
+          <option value="arome_seamless">AROME (détail local, court terme)</option>
+          <option value="arpege_world">ARPEGE (plus large, plus longue échéance)</option>
         </select>
         <button id="refreshWeather" type="button">Actualiser</button>
       </div>
+      <p id="modelExplanation" class="model-explanation">Open‑Meteo choisit automatiquement un modèle adapté à la position et à l’échéance. Les données affichées sont fournies par Open‑Meteo.</p>
       <div id="weatherError" class="weather-error hidden" role="alert"></div>
+      <div class="section-card radar-card">
+        <h2>🗺️ Radar et carte des prévisions</h2>
+        <p class="radar-intro">Le radar montre les précipitations observées récemment et leur courte extrapolation quand elle est disponible. Les autres couches sont des prévisions Open‑Meteo, échantillonnées sur une grille autour de la carte.</p>
+        <div class="radar-controls">
+          <label for="mapLayer">Donnée à afficher
+            <select id="mapLayer">
+              <option value="radar">Radar animé des précipitations</option>
+              <option value="precipitation_probability">Risque de précipitation</option>
+              <option value="precipitation">Quantité de précipitations</option>
+              <option value="temperature_2m">Température</option>
+              <option value="apparent_temperature">Température ressentie</option>
+              <option value="cloud_cover">Couverture nuageuse</option>
+              <option value="wind_speed_10m">Vitesse du vent</option>
+              <option value="wind_gusts_10m">Rafales</option>
+              <option value="relative_humidity_2m">Humidité</option>
+              <option value="dew_point_2m">Point de rosée</option>
+              <option value="pressure_msl">Pression atmosphérique</option>
+              <option value="uv_index">Indice UV</option>
+              <option value="snowfall">Chutes de neige</option>
+            </select>
+          </label>
+          <button id="locateMe" type="button">📍 Me localiser</button>
+          <button id="animateMap" type="button">▶ Animer</button>
+          <button id="refreshMap" type="button">Actualiser la carte</button>
+        </div>
+        <div id="mapStatus" class="map-status" role="status">La carte météo se prépare…</div>
+        <div id="weatherMap" role="region" aria-label="Carte interactive du radar et des prévisions météorologiques"></div>
+        <div class="timeline-control">
+          <span>Maintenant</span>
+          <input id="mapTimeline" type="range" min="0" max="0" value="0" aria-label="Choisir l’heure de prévision">
+          <output id="mapTimeLabel" for="mapTimeline">—</output>
+        </div>
+        <div class="radar-legend"><strong id="legendTitle">Légende</strong><span class="legend-gradient" aria-hidden="true"></span><span id="legendRange">Chargement…</span></div>
+        <p class="map-attribution-note">Carte : OpenStreetMap. Radar observé : RainViewer. Les autres couches sont des prévisions Open‑Meteo, pas des observations radar. Le point rouge n’apparaît qu’après avoir demandé et autorisé la géolocalisation. La position n’est pas enregistrée par l’application, mais ses coordonnées sont transmises à Open‑Meteo pour calculer la carte autour de vous.</p>
+      </div>
       <div id="weatherDetail"></div>
     </section>
     <section id="cal" class="hidden">
@@ -150,6 +201,7 @@
     <button type="button" disabled>＋ 7</button>
     <button type="button" disabled>＋ 8</button>
   </nav>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="app.js"></script>
 </body>
 </html>
