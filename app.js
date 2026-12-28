@@ -26,17 +26,31 @@ Object.keys(data).forEach(date => {
   }
   data[date] = data[date].filter(event => event && typeof event === 'object').map(event => {
     const category = EVENT_CATEGORIES[event.category] ? event.category : 'appointment';
+    const startDate = /^\d{4}-\d{2}-\d{2}$/.test(event.startDate || '') ? event.startDate : date;
+    const endDate = /^\d{4}-\d{2}-\d{2}$/.test(event.endDate || '') && event.endDate >= startDate
+      ? event.endDate
+      : startDate;
+    const completedDates = Array.isArray(event.completedDates)
+      ? [...new Set(event.completedDates.filter(completedDate =>
+        /^\d{4}-\d{2}-\d{2}$/.test(completedDate) &&
+        completedDate >= startDate && completedDate <= endDate))]
+      : category === 'goal' && event.completed === true ? [startDate] : [];
+    const { completed, ...eventData } = event;
     const normalized = {
-      ...event,
+      ...eventData,
       id: typeof event.id === 'string' ? event.id : createEventId(),
       title: typeof event.title === 'string' ? event.title : 'Événement',
       time: typeof event.time === 'string' ? event.time : '',
       category,
-      completed: category === 'goal' && event.completed === true
+      startDate,
+      endDate,
+      completedDates: category === 'goal' ? completedDates : []
     };
     if (normalized.id !== event.id || category !== event.category ||
         normalized.title !== event.title || normalized.time !== event.time ||
-        normalized.completed !== event.completed) migratedEvents = true;
+        startDate !== event.startDate || endDate !== event.endDate ||
+        JSON.stringify(normalized.completedDates) !== JSON.stringify(event.completedDates || []) ||
+        Object.hasOwn(event, 'completed')) migratedEvents = true;
     return normalized;
   });
 });
@@ -47,6 +61,20 @@ let chosenDate = new Date(calendarDate);
 const key = date => date.getFullYear() + '-' +
   String(date.getMonth() + 1).padStart(2, '0') + '-' +
   String(date.getDate()).padStart(2, '0');
+
+function eventsOnDate(dateKey) {
+  return Object.entries(data).flatMap(([startKey, events]) =>
+    events.filter(event => {
+      const startDate = event.startDate || startKey;
+      const endDate = event.endDate || startDate;
+      return dateKey >= startDate && dateKey <= endDate;
+    })
+  );
+}
+
+function isEventCompletedOnDate(event, dateKey) {
+  return Array.isArray(event.completedDates) && event.completedDates.includes(dateKey);
+}
 
 function show(view) {
   ['home', 'weather', 'cal'].forEach(id => $(id).classList.toggle('hidden', id !== view));
@@ -78,7 +106,7 @@ function drawCalendar() {
   for (let i = 0; i < 42; i++) {
     const day = new Date(calendarDate.getFullYear(), calendarDate.getMonth(), 1 - offset + i);
     const dayKey = key(day);
-    const events = data[dayKey] || [];
+    const events = eventsOnDate(dayKey);
     const button = document.createElement('button');
     button.type = 'button';
     button.classList.toggle('other-month', day.getMonth() !== calendarDate.getMonth());
@@ -111,7 +139,7 @@ function drawCalendar() {
 
   $('date').textContent = chosenDate.toLocaleDateString('fr-FR', { dateStyle: 'full' });
   $('events').replaceChildren();
-  (data[key(chosenDate)] || []).forEach(event => {
+  eventsOnDate(key(chosenDate)).forEach(event => {
     const category = EVENT_CATEGORIES[event.category] || EVENT_CATEGORIES.appointment;
     const item = document.createElement('li');
     item.className = 'event-item';
@@ -120,11 +148,21 @@ function drawCalendar() {
     const content = document.createElement('div');
     content.className = 'event-item-content';
     content.append(document.createTextNode(event.title + (event.time ? ' à ' + event.time : '')));
+    if (event.endDate > event.startDate) {
+      const dateRange = document.createElement('span');
+      dateRange.className = 'event-date-range';
+      dateRange.textContent = ' · ' + new Date(event.startDate + 'T12:00:00').toLocaleDateString('fr-FR', {
+        day: 'numeric', month: 'short'
+      }) + ' – ' + new Date(event.endDate + 'T12:00:00').toLocaleDateString('fr-FR', {
+        day: 'numeric', month: 'short'
+      });
+      content.append(dateRange);
+    }
     const kind = document.createElement('span');
     kind.className = 'event-kind';
     kind.textContent = category.label;
     content.append(kind);
-    if (event.completed) {
+    if (isEventCompletedOnDate(event, key(chosenDate))) {
       const completed = document.createElement('span');
       completed.className = 'completed-label';
       completed.textContent = '✓ Terminé';
@@ -143,8 +181,9 @@ function drawCalendar() {
     remove.textContent = 'Supprimer';
     remove.addEventListener('click', () => {
       if (!confirm('Supprimer cet élément du calendrier ?')) return;
-      data[key(chosenDate)] = data[key(chosenDate)].filter(item => item.id !== event.id);
-      if (!data[key(chosenDate)].length) delete data[key(chosenDate)];
+      const startDate = event.startDate || key(chosenDate);
+      data[startDate] = (data[startDate] || []).filter(item => item.id !== event.id);
+      if (!data[startDate].length) delete data[startDate];
       resetEventForm();
       saveCalendar();
     });
@@ -160,6 +199,8 @@ function editEvent(event) {
   $('title').value = event.title;
   $('time').value = event.time;
   $('category').value = event.category;
+  $('startDate').value = event.startDate || key(chosenDate);
+  $('endDate').value = event.endDate || event.startDate || key(chosenDate);
   $('saveEvent').textContent = 'Enregistrer les modifications';
   $('cancelEdit').classList.remove('hidden');
   $('title').focus();
@@ -168,15 +209,17 @@ function editEvent(event) {
 function resetEventForm() {
   $('form').reset();
   $('eventId').value = '';
+  $('startDate').value = key(chosenDate);
+  $('endDate').value = key(chosenDate);
   $('saveEvent').textContent = 'Ajouter au calendrier';
   $('cancelEdit').classList.add('hidden');
 }
 
 function drawDailyGoals() {
   const today = key(new Date());
-  const goals = (data[today] || []).filter(event => event.category === 'goal');
-  const completed = goals.filter(event => event.completed).length;
-  const next = goals.find(event => !event.completed);
+  const goals = eventsOnDate(today).filter(event => event.category === 'goal');
+  const completed = goals.filter(event => isEventCompletedOnDate(event, today)).length;
+  const next = goals.find(event => !isEventCompletedOnDate(event, today));
   const section = $('dailyGoals');
   section.replaceChildren();
 
@@ -221,7 +264,10 @@ function drawDailyGoals() {
   checkbox.type = 'checkbox';
   checkbox.setAttribute('aria-label', 'Marquer « ' + next.title + ' » comme réussi');
   checkbox.addEventListener('change', () => {
-    next.completed = checkbox.checked;
+    const completedDates = Array.isArray(next.completedDates) ? next.completedDates : [];
+    next.completedDates = checkbox.checked
+      ? [...new Set([...completedDates, today])]
+      : completedDates.filter(date => date !== today);
     saveCalendar();
   });
   const copy = document.createElement('span');
@@ -260,21 +306,41 @@ $('next').addEventListener('click', () => {
 $('form').addEventListener('submit', event => {
   event.preventDefault();
   const title = $('title').value.trim();
-  if (!title) return;
-  const dayEvents = data[key(chosenDate)] ||= [];
-  const existing = dayEvents.find(item => item.id === $('eventId').value);
+  const startDate = $('startDate').value;
+  const endDate = $('endDate').value;
+  if (!title || !startDate || !endDate) return;
+  if (endDate < startDate) {
+    alert('La date de fin doit être le même jour ou après la date de début.');
+    return;
+  }
+  const eventId = $('eventId').value;
+  const oldStartDate = eventId
+    ? Object.keys(data).find(date => data[date].some(item => item.id === eventId))
+    : null;
+  const existing = oldStartDate ? data[oldStartDate].find(item => item.id === eventId) : null;
   if (existing) {
+    if (oldStartDate !== startDate) {
+      data[oldStartDate] = data[oldStartDate].filter(item => item.id !== eventId);
+      if (!data[oldStartDate].length) delete data[oldStartDate];
+      (data[startDate] ||= []).push(existing);
+    }
     existing.title = title;
     existing.time = $('time').value;
     existing.category = $('category').value;
-    if (existing.category !== 'goal') existing.completed = false;
+    existing.startDate = startDate;
+    existing.endDate = endDate;
+    existing.completedDates = existing.category === 'goal'
+      ? (existing.completedDates || []).filter(date => date >= startDate && date <= endDate)
+      : [];
   } else {
-    dayEvents.push({
+    (data[startDate] ||= []).push({
       id: createEventId(),
       title,
       time: $('time').value,
       category: $('category').value,
-      completed: false
+      startDate,
+      endDate,
+      completedDates: []
     });
   }
   resetEventForm();
@@ -282,6 +348,7 @@ $('form').addEventListener('submit', event => {
 });
 $('cancelEdit').addEventListener('click', resetEventForm);
 
+resetEventForm();
 drawDailyGoals();
 setInterval(drawDailyGoals, 60 * 1000);
 document.addEventListener('visibilitychange', () => {
@@ -335,15 +402,19 @@ let radarLayer = null;
 let forecastLayer = null;
 let mapForecastData = null;
 let mapForecastPromise = null;
+let marineForecastData = null;
+let marineForecastPromise = null;
 let radarFrames = [];
 let radarPastCount = 0;
+let radarDisplayEndIndex = 0;
 let userPosition = null;
 let locationRequestStarted = false;
 let userMarker = null;
 let userAccuracyCircle = null;
 let mapAnimationTimer = null;
 let mapTimelineMode = 'radar';
-let mapLayerRequestId = 0;
+let mapForecastRequestId = 0;
+let marineForecastRequestId = 0;
 
 function activeWeatherLocation() {
   if (!userPosition) return WEATHER_LOCATION;
@@ -656,8 +727,111 @@ const MAP_LAYERS = {
     max: 10,
     fields: ['snowfall'],
     stops: ['#f5faff', '#c5e7fc', '#80b9e8', '#7977c7']
+  },
+  wave_height: {
+    label: 'Hauteur des vagues',
+    unit: 'm',
+    min: 0,
+    max: 8,
+    fields: ['wave_height'],
+    stops: ['#e7f7ff', '#7ec8e3', '#347fbd', '#423b9e']
+  },
+  wave_period: {
+    label: 'Période des vagues',
+    unit: 's',
+    min: 0,
+    max: 20,
+    fields: ['wave_period'],
+    stops: ['#e7f7ff', '#7ec8e3', '#347fbd', '#423b9e']
+  },
+  wave_direction: {
+    label: 'Direction des vagues',
+    unit: '°',
+    min: 0,
+    max: 360,
+    fields: ['wave_direction'],
+    stops: ['#e7f7ff', '#7ec8e3', '#347fbd', '#423b9e']
+  },
+  swell_wave_height: {
+    label: 'Hauteur de la houle',
+    unit: 'm',
+    min: 0,
+    max: 6,
+    fields: ['swell_wave_height'],
+    stops: ['#e7f7ff', '#7ec8e3', '#347fbd', '#423b9e']
+  },
+  swell_wave_period: {
+    label: 'Période de la houle',
+    unit: 's',
+    min: 0,
+    max: 20,
+    fields: ['swell_wave_period'],
+    stops: ['#e7f7ff', '#7ec8e3', '#347fbd', '#423b9e']
+  },
+  swell_wave_direction: {
+    label: 'Direction de la houle',
+    unit: '°',
+    min: 0,
+    max: 360,
+    fields: ['swell_wave_direction'],
+    stops: ['#e7f7ff', '#7ec8e3', '#347fbd', '#423b9e']
+  },
+  wind_wave_height: {
+    label: 'Hauteur des vagues de vent',
+    unit: 'm',
+    min: 0,
+    max: 6,
+    fields: ['wind_wave_height'],
+    stops: ['#e7f7ff', '#7ec8e3', '#347fbd', '#423b9e']
+  },
+  wind_wave_period: {
+    label: 'Période des vagues de vent',
+    unit: 's',
+    min: 0,
+    max: 15,
+    fields: ['wind_wave_period'],
+    stops: ['#e7f7ff', '#7ec8e3', '#347fbd', '#423b9e']
+  },
+  wind_wave_direction: {
+    label: 'Direction des vagues de vent',
+    unit: '°',
+    min: 0,
+    max: 360,
+    fields: ['wind_wave_direction'],
+    stops: ['#e7f7ff', '#7ec8e3', '#347fbd', '#423b9e']
+  },
+  sea_surface_temperature: {
+    label: 'Température de la mer',
+    unit: '°C',
+    min: -2,
+    max: 32,
+    fields: ['sea_surface_temperature'],
+    stops: ['#3751a5', '#55a7e8', '#56b875', '#f0d54e', '#e84e45']
+  },
+  ocean_current_velocity: {
+    label: 'Vitesse du courant',
+    unit: 'km/h',
+    min: 0,
+    max: 5,
+    fields: ['ocean_current_velocity'],
+    stops: ['#e7f7ff', '#7ec8e3', '#347fbd', '#423b9e']
+  },
+  ocean_current_direction: {
+    label: 'Direction du courant',
+    unit: '°',
+    min: 0,
+    max: 360,
+    fields: ['ocean_current_direction'],
+    stops: ['#e7f7ff', '#7ec8e3', '#347fbd', '#423b9e']
   }
 };
+
+const MARINE_LAYER_KEYS = new Set([
+  'wave_height', 'wave_period', 'wave_direction',
+  'swell_wave_height', 'swell_wave_period', 'swell_wave_direction',
+  'wind_wave_height', 'wind_wave_period', 'wind_wave_direction',
+  'sea_surface_temperature', 'ocean_current_velocity', 'ocean_current_direction'
+]);
 
 function mapStatus(message, isError = false) {
   const status = $('mapStatus');
@@ -684,7 +858,7 @@ function initializeWeatherMap() {
   }).addTo(weatherMap);
 
   weatherMap.on('moveend', () => {
-    if (mapLayerKey() !== 'radar') loadForecastOverlay();
+    loadActiveMapLayer();
   });
   loadRadarFrames();
   loadMapForecast();
@@ -693,6 +867,16 @@ function initializeWeatherMap() {
 
 function mapLayerKey() {
   return $('mapLayer').value;
+}
+
+function currentMapCenter() {
+  const center = weatherMap.getCenter();
+  return { latitude: center.lat, longitude: center.lng };
+}
+
+function mapCenterMatches(first, second) {
+  return Math.abs(first.latitude - second.latitude) < 0.06 &&
+    Math.abs(first.longitude - second.longitude) < 0.08;
 }
 
 function forecastGridCoordinates(center) {
@@ -712,17 +896,16 @@ function forecastGridCoordinates(center) {
 
 async function loadMapForecast(force = false) {
   if (!weatherMap || (mapForecastPromise && !force)) return mapForecastPromise;
+  const center = currentMapCenter();
   if (!force && mapForecastData?.model === $('weatherSource').value &&
-      mapForecastData.center.latitude === (userPosition?.latitude ?? WEATHER_LOCATION.latitude) &&
-      mapForecastData.center.longitude === (userPosition?.longitude ?? WEATHER_LOCATION.longitude)) {
+      mapCenterMatches(mapForecastData.center, center)) {
     loadForecastOverlay();
     return;
   }
 
   const model = $('weatherSource').value;
-  const center = userPosition || { latitude: WEATHER_LOCATION.latitude, longitude: WEATHER_LOCATION.longitude };
   const points = forecastGridCoordinates(center);
-  const id = ++mapLayerRequestId;
+  const id = ++mapForecastRequestId;
   mapStatus('Chargement des prévisions Open‑Meteo sur 49 points autour de la carte…');
 
   mapForecastPromise = (async () => {
@@ -742,26 +925,92 @@ async function loadMapForecast(force = false) {
       if (locations.length !== points.length || locations.some(location => !location.hourly?.time?.length)) {
         throw new Error('Les prévisions cartographiques reçues sont incomplètes.');
       }
-      if (id !== mapLayerRequestId || model !== $('weatherSource').value) return;
+      if (id !== mapForecastRequestId || model !== $('weatherSource').value) return;
       mapForecastData = { model, center, points, locations, times: locations[0].hourly.time };
-      if (mapLayerKey() !== 'radar') {
+      if (mapLayerKey() !== 'radar' && !MARINE_LAYER_KEYS.has(mapLayerKey())) {
         $('mapTimeline').max = String(Math.max(0, mapForecastData.times.length - 1));
         $('mapTimeline').value = '0';
         mapTimelineMode = 'forecast';
         updateMapTimeLabel();
         loadForecastOverlay();
+        mapStatus('Prévisions Open‑Meteo chargées : 49 points et ' +
+          mapForecastData.times.length + ' pas horaires autour du centre de la carte.');
       }
-      mapStatus('Prévisions Open‑Meteo chargées : 49 points et ' +
-        mapForecastData.times.length + ' pas horaires autour de ' +
-        (userPosition ? 'votre position' : WEATHER_LOCATION.name) + '.');
     } catch (error) {
-      if (id !== mapLayerRequestId) return;
+      if (id !== mapForecastRequestId) return;
       mapStatus(error.message || 'Impossible de charger les prévisions pour la carte.', true);
     } finally {
-      if (id === mapLayerRequestId) mapForecastPromise = null;
+      if (id === mapForecastRequestId) {
+        mapForecastPromise = null;
+        if (mapLayerKey() !== 'radar' && !MARINE_LAYER_KEYS.has(mapLayerKey()) &&
+            !mapCenterMatches(center, currentMapCenter())) loadMapForecast();
+      }
     }
   })();
   return mapForecastPromise;
+}
+
+async function loadMarineForecast(force = false) {
+  if (!weatherMap || (marineForecastPromise && !force)) return marineForecastPromise;
+  const center = currentMapCenter();
+  if (!force && marineForecastData && mapCenterMatches(marineForecastData.center, center)) {
+    loadMarineOverlay();
+    return;
+  }
+
+  const points = forecastGridCoordinates(center);
+  const id = ++marineForecastRequestId;
+  mapStatus('Chargement des prévisions marines Open‑Meteo autour du centre de la carte…');
+  marineForecastPromise = (async () => {
+    try {
+      const params = new URLSearchParams({
+        latitude: points.map(point => point.latitude.toFixed(4)).join(','),
+        longitude: points.map(point => point.longitude.toFixed(4)).join(','),
+        timezone: 'Europe/Paris',
+        forecast_days: '7',
+        hourly: [
+          'wave_height', 'wave_period', 'wave_direction',
+          'wind_wave_height', 'wind_wave_period', 'wind_wave_direction',
+          'swell_wave_height', 'swell_wave_period', 'swell_wave_direction',
+          'sea_surface_temperature', 'ocean_current_velocity', 'ocean_current_direction'
+        ].join(',')
+      });
+      const response = await fetch('https://marine-api.open-meteo.com/v1/marine?' + params, { cache: 'no-store' });
+      if (!response.ok) throw new Error('Le service de prévisions marines Open‑Meteo a répondu avec une erreur.');
+      const responseData = await response.json();
+      const locations = Array.isArray(responseData) ? responseData : [responseData];
+      if (locations.length !== points.length || locations.some(location => !location.hourly?.time?.length)) {
+        throw new Error('Les prévisions marines reçues sont incomplètes.');
+      }
+      if (id !== marineForecastRequestId) return;
+      marineForecastData = { center, points, locations, times: locations[0].hourly.time };
+      if (MARINE_LAYER_KEYS.has(mapLayerKey())) {
+        $('mapTimeline').max = String(Math.max(0, marineForecastData.times.length - 1));
+        $('mapTimeline').value = '0';
+        mapTimelineMode = 'forecast';
+        updateMapTimeLabel();
+        loadMarineOverlay();
+      }
+    } catch (error) {
+      if (id !== marineForecastRequestId) return;
+      mapStatus((error.message || 'Impossible de charger les prévisions marines.') +
+        ' Les prévisions marines sont fournies par Open‑Meteo.', true);
+    } finally {
+      if (id === marineForecastRequestId) {
+        marineForecastPromise = null;
+        if (MARINE_LAYER_KEYS.has(mapLayerKey()) && !mapCenterMatches(center, currentMapCenter())) {
+          loadMarineForecast();
+        }
+      }
+    }
+  })();
+  return marineForecastPromise;
+}
+
+function loadActiveMapLayer() {
+  if (mapLayerKey() === 'radar') return;
+  if (MARINE_LAYER_KEYS.has(mapLayerKey())) loadMarineForecast();
+  else loadMapForecast();
 }
 
 async function loadRadarFrames() {
@@ -780,13 +1029,14 @@ async function loadRadarFrames() {
       url: data.host + frame.path + '/256/{z}/{x}/{y}/2/1_1.png'
     }));
     if (mapLayerKey() === 'radar') {
-      $('mapTimeline').max = String(Math.max(0, radarFrames.length - 1));
+      configureRadarTimeline();
       $('mapTimeline').value = String(Math.max(0, radarPastCount - 1));
       mapTimelineMode = 'radar';
       showRadarFrame(Number($('mapTimeline').value));
       updateMapTimeLabel();
       mapStatus('Radar RainViewer chargé : ' + past.length + ' images récentes' +
-        (nowcast.length ? ' et ' + nowcast.length + ' images de courte prévision.' : '.'));
+        (nowcast.length ? ' et ' + nowcast.length + ' images de courte prévision, jusqu’à ' +
+          $('radarAdvance').selectedOptions[0].textContent + ' selon leur disponibilité.' : '.'));
     }
   } catch (error) {
     if (mapLayerKey() === 'radar') {
@@ -796,6 +1046,18 @@ async function loadRadarFrames() {
   }
 }
 
+function configureRadarTimeline() {
+  const requestedMinutes = Number($('radarAdvance').value);
+  const cutoff = Date.now() / 1000 + requestedMinutes * 60;
+  radarDisplayEndIndex = Math.max(0, radarPastCount - 1);
+  for (let index = radarPastCount; index < radarFrames.length; index++) {
+    if (radarFrames[index].time > cutoff) break;
+    radarDisplayEndIndex = index;
+  }
+  $('mapTimeline').max = String(radarDisplayEndIndex);
+  $('mapTimeline').value = String(Math.min(Number($('mapTimeline').value), radarDisplayEndIndex));
+}
+
 function showRadarFrame(index) {
   if (!weatherMap || !radarFrames.length) return;
   if (forecastLayer) {
@@ -803,16 +1065,19 @@ function showRadarFrame(index) {
     forecastLayer = null;
   }
   if (radarLayer) weatherMap.removeLayer(radarLayer);
-  const frame = radarFrames[Math.max(0, Math.min(index, radarFrames.length - 1))];
+  const frame = radarFrames[Math.max(0, Math.min(index, radarDisplayEndIndex))];
   radarLayer = L.tileLayer(frame.url, {
     tileSize: 256,
     opacity: 0.68,
     maxNativeZoom: 7,
-    maxZoom: 12,
+    maxZoom: 19,
+    keepBuffer: 4,
+    updateWhenIdle: true,
+    updateWhenZooming: false,
     attribution: 'Radar &copy; RainViewer'
   }).addTo(weatherMap);
-  $('mapTimeline').max = String(Math.max(0, radarFrames.length - 1));
-  $('mapTimeline').value = String(index);
+  $('mapTimeline').max = String(radarDisplayEndIndex);
+  $('mapTimeline').value = String(Math.min(index, radarDisplayEndIndex));
   mapTimelineMode = 'radar';
   $('legendRange').previousElementSibling.style.background =
     'linear-gradient(90deg,#d9efff,#2185e5,#f4d94c,#e44446)';
@@ -833,28 +1098,46 @@ function interpolateColor(stops, value) {
 }
 
 function loadForecastOverlay() {
-  if (!weatherMap || !mapForecastData) return;
+  if (!mapForecastData) return;
+  drawGridOverlay(mapForecastData, mapLayerKey());
+}
+
+function loadMarineOverlay() {
+  if (!marineForecastData) return;
+  const layerKey = mapLayerKey();
+  const valueCount = drawGridOverlay(marineForecastData, layerKey);
+  if (!valueCount) {
+    mapStatus('Aucune donnée marine disponible autour de cette zone — elle est peut-être à terre. Déplacez la carte vers la mer pour consulter les vagues et les courants.');
+    return;
+  }
+  mapStatus('Prévisions marines Open‑Meteo affichées sur ' + valueCount +
+    ' points océaniques. Les zones à terre, sans données, restent transparentes.');
+}
+
+function drawGridOverlay(forecastData, layerKey) {
+  if (!weatherMap || !forecastData) return 0;
   if (radarLayer) {
     weatherMap.removeLayer(radarLayer);
     radarLayer = null;
   }
   if (forecastLayer) weatherMap.removeLayer(forecastLayer);
-  const layerKey = mapLayerKey();
   const layer = MAP_LAYERS[layerKey];
-  if (!layer) return;
+  if (!layer) return 0;
 
-  const hourIndex = Math.min(Number($('mapTimeline').value), mapForecastData.times.length - 1);
-  const { points, locations } = mapForecastData;
+  const hourIndex = Math.min(Number($('mapTimeline').value), forecastData.times.length - 1);
+  const { points, locations } = forecastData;
   const count = 7;
   const latStep = 0.32 / (count - 1);
-  const centerLatitude = userPosition?.latitude ?? WEATHER_LOCATION.latitude;
+  const centerLatitude = forecastData.center.latitude;
   const lonStep = (0.44 / Math.max(Math.cos(centerLatitude * Math.PI / 180), 0.5)) / (count - 1);
   const renderer = L.canvas();
   forecastLayer = L.layerGroup();
+  let valueCount = 0;
 
   points.forEach((point, index) => {
     const value = locations[index].hourly[layerKey]?.[hourIndex];
     if (!Number.isFinite(value)) return;
+    valueCount++;
     const ratio = Math.min(1, Math.max(0, (value - layer.min) / (layer.max - layer.min)));
     const color = interpolateColor(layer.stops, ratio);
     const bounds = [
@@ -875,10 +1158,10 @@ function loadForecastOverlay() {
   $('legendRange').textContent = layer.min + ' à ' + layer.max + (layer.unit ? ' ' + layer.unit : '');
   $('legendRange').previousElementSibling.style.background =
     'linear-gradient(90deg,' + layer.stops.join(',') + ')';
-  $('mapTimeline').max = String(Math.max(0, mapForecastData.times.length - 1));
+  $('mapTimeline').max = String(Math.max(0, forecastData.times.length - 1));
   mapTimelineMode = 'forecast';
   updateMapTimeLabel();
-  if (!userMarker) mapStatus(layer.label + ' — prévisions Open‑Meteo par pas horaire.');
+  return valueCount;
 }
 
 function updateMapTimeLabel(radarTime) {
@@ -902,25 +1185,35 @@ function updateMapTimeLabel(radarTime) {
       return;
     }
   }
-  const time = mapForecastData?.times[Number($('mapTimeline').value)];
+  const forecastData = MARINE_LAYER_KEYS.has(mapLayerKey()) ? marineForecastData : mapForecastData;
+  const time = forecastData?.times[Number($('mapTimeline').value)];
   label.textContent = time ? isoHourLabel(time) : '—';
 }
 
 function selectMapLayer() {
   stopMapAnimation();
   const layerKey = mapLayerKey();
+  $('radarAdvanceControl').classList.toggle('hidden', layerKey !== 'radar');
   if (layerKey === 'radar') {
     if (radarFrames.length) {
-        showRadarFrame(Math.max(0, radarPastCount - 1));
+      showRadarFrame(Math.max(0, radarPastCount - 1));
       mapStatus('Radar RainViewer : images observées et courte extrapolation si disponible.');
     } else {
       loadRadarFrames();
     }
     return;
   }
-  if (radarLayer) {
-    weatherMap.removeLayer(radarLayer);
-    radarLayer = null;
+  if (MARINE_LAYER_KEYS.has(layerKey)) {
+    if (forecastLayer) {
+      weatherMap.removeLayer(forecastLayer);
+      forecastLayer = null;
+    }
+    if (radarLayer) {
+      weatherMap.removeLayer(radarLayer);
+      radarLayer = null;
+    }
+    loadMarineForecast();
+    return;
   }
   if (mapForecastData?.model === $('weatherSource').value) {
     loadForecastOverlay();
@@ -941,6 +1234,7 @@ function toggleMapAnimation() {
   mapAnimationTimer = setInterval(() => {
     slider.value = String((Number(slider.value) + 1) % (max + 1));
     if (mapTimelineMode === 'radar') showRadarFrame(Number(slider.value));
+    else if (MARINE_LAYER_KEYS.has(mapLayerKey())) loadMarineOverlay();
     else loadForecastOverlay();
   }, 650);
 }
@@ -988,7 +1282,8 @@ function locateMapUser() {
     weatherMap.setView([userPosition.latitude, userPosition.longitude], 11);
     $('locateMe').disabled = false;
     mapForecastData = null;
-    loadMapForecast(true);
+    marineForecastData = null;
+    loadActiveMapLayer();
     mapStatus('Point rouge : votre position. Précision approximative : ' +
       Math.round(userPosition.accuracy) + ' m. Elle reste dans cette page et n’est pas enregistrée.');
   }, error => {
@@ -1003,8 +1298,15 @@ function locateMapUser() {
 }
 
 $('mapLayer').addEventListener('change', selectMapLayer);
+$('radarAdvance').addEventListener('change', () => {
+  configureRadarTimeline();
+  if (mapLayerKey() === 'radar' && radarFrames.length) {
+    showRadarFrame(Number($('mapTimeline').value));
+  }
+});
 $('mapTimeline').addEventListener('input', () => {
   if (mapTimelineMode === 'radar') showRadarFrame(Number($('mapTimeline').value));
+  else if (MARINE_LAYER_KEYS.has(mapLayerKey())) loadMarineOverlay();
   else loadForecastOverlay();
   updateMapTimeLabel();
 });
@@ -1012,8 +1314,9 @@ $('animateMap').addEventListener('click', toggleMapAnimation);
 $('locateMe').addEventListener('click', locateMapUser);
 $('refreshMap').addEventListener('click', () => {
   mapForecastData = null;
+  marineForecastData = null;
   loadRadarFrames();
-  loadMapForecast(true);
+  loadActiveMapLayer();
 });
 
 $('weatherSource').addEventListener('change', () => {
@@ -1026,7 +1329,7 @@ $('weatherSource').addEventListener('change', () => {
   loadWeather(true);
   if (weatherMap) {
     mapForecastData = null;
-    loadMapForecast(true);
+    loadActiveMapLayer();
   }
 });
 $('refreshWeather').addEventListener('click', () => loadWeather(true));

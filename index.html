@@ -121,8 +121,15 @@
       <div id="weatherError" class="weather-error hidden" role="alert"></div>
       <div class="section-card radar-card">
         <h2>🗺️ Radar et carte des prévisions</h2>
-        <p class="radar-intro">Le radar montre les précipitations observées récemment et leur courte extrapolation quand elle est disponible. Les autres couches sont des prévisions Open‑Meteo, échantillonnées sur une grille autour de la carte.</p>
+        <p class="radar-intro">Le radar couvre toute la carte visible : faites-la glisser pour explorer d’autres régions et zoomez sans perdre la couche radar. Il montre les précipitations observées récemment et leur courte extrapolation quand elle est disponible. Choisissez jusqu’à combien de temps à l’avance afficher cette extrapolation. Les autres couches sont des prévisions Open‑Meteo, échantillonnées autour du centre de la carte.</p>
         <div class="radar-controls">
+          <label id="radarAdvanceControl" for="radarAdvance">Prévision radar jusqu’à
+            <select id="radarAdvance">
+              <option value="15">15 minutes</option>
+              <option value="30" selected>30 minutes</option>
+              <option value="60">1 heure</option>
+            </select>
+          </label>
           <label for="mapLayer">Donnée à afficher
             <select id="mapLayer">
               <option value="radar">Radar animé des précipitations</option>
@@ -138,6 +145,18 @@
               <option value="pressure_msl">Pression atmosphérique</option>
               <option value="uv_index">Indice UV</option>
               <option value="snowfall">Chutes de neige</option>
+              <option value="wave_height">Hauteur des vagues</option>
+              <option value="wave_period">Période des vagues</option>
+              <option value="wave_direction">Direction des vagues</option>
+              <option value="swell_wave_height">Hauteur de la houle</option>
+              <option value="swell_wave_period">Période de la houle</option>
+              <option value="swell_wave_direction">Direction de la houle</option>
+              <option value="wind_wave_height">Hauteur des vagues de vent</option>
+              <option value="wind_wave_period">Période des vagues de vent</option>
+              <option value="wind_wave_direction">Direction des vagues de vent</option>
+              <option value="sea_surface_temperature">Température de la mer</option>
+              <option value="ocean_current_velocity">Vitesse du courant</option>
+              <option value="ocean_current_direction">Direction du courant</option>
             </select>
           </label>
           <button id="locateMe" type="button">📍 Me localiser</button>
@@ -152,7 +171,7 @@
           <output id="mapTimeLabel" for="mapTimeline">—</output>
         </div>
         <div class="radar-legend"><strong id="legendTitle">Légende</strong><span class="legend-gradient" aria-hidden="true"></span><span id="legendRange">Chargement…</span></div>
-        <p class="map-attribution-note">Carte : OpenStreetMap. Radar observé : RainViewer. Les autres couches sont des prévisions Open‑Meteo, pas des observations radar. À la première ouverture de cette page, le navigateur peut demander l’autorisation de géolocalisation. Le point rouge n’apparaît qu’après votre accord. La position n’est pas enregistrée par l’application, mais ses coordonnées sont transmises à Open‑Meteo pour calculer les prévisions autour de vous.</p>
+        <p class="map-attribution-note">Carte : OpenStreetMap. Radar observé : RainViewer. Le radar reste visible en naviguant et en zoomant sur la carte ; sa netteté maximale dépend toutefois de la résolution des images fournies par RainViewer. Le choix de 15, 30 minutes ou 1 heure limite l’extrapolation affichée quand RainViewer en fournit une. Les autres couches sont des prévisions Open‑Meteo, pas des observations radar. À la première ouverture de cette page, le navigateur peut demander l’autorisation de géolocalisation. Le point rouge n’apparaît qu’après votre accord. La position n’est pas enregistrée par l’application, mais ses coordonnées sont transmises à Open‑Meteo pour calculer les prévisions autour de vous.</p>
       </div>
       <div id="weatherDetail"></div>
     </section>
@@ -184,6 +203,12 @@
             <option value="goal">🟠 Défi du jour</option>
             <option value="important">🔴 Important</option>
           </select>
+        </label>
+        <label for="startDate">Date de début
+          <input id="startDate" type="date" required>
+        </label>
+        <label for="endDate">Date de fin
+          <input id="endDate" type="date" required>
         </label>
         <div class="form-actions">
           <button id="saveEvent" type="submit">Ajouter au calendrier</button>
