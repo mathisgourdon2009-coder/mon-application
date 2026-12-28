@@ -1,9 +1,46 @@
 const $ = id => document.getElementById(id);
+const STORAGE_KEY = 'monapp-evenements-v1';
+const EVENT_CATEGORIES = {
+  appointment: { label: 'Rendez-vous', color: '#2473d1' },
+  personal: { label: 'Personnel', color: '#15966a' },
+  goal: { label: 'Défi du jour', color: '#e28b20' },
+  important: { label: 'Important', color: '#d64b55' }
+};
 
 let data = {};
 try {
-  data = JSON.parse(localStorage.getItem('monapp-evenements-v1') || '{}');
+  const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+  if (saved && typeof saved === 'object' && !Array.isArray(saved)) data = saved;
 } catch (error) {}
+
+function createEventId() {
+  return globalThis.crypto?.randomUUID?.() || 'event-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+}
+
+let migratedEvents = false;
+Object.keys(data).forEach(date => {
+  if (!Array.isArray(data[date])) {
+    delete data[date];
+    migratedEvents = true;
+    return;
+  }
+  data[date] = data[date].filter(event => event && typeof event === 'object').map(event => {
+    const category = EVENT_CATEGORIES[event.category] ? event.category : 'appointment';
+    const normalized = {
+      ...event,
+      id: typeof event.id === 'string' ? event.id : createEventId(),
+      title: typeof event.title === 'string' ? event.title : 'Événement',
+      time: typeof event.time === 'string' ? event.time : '',
+      category,
+      completed: category === 'goal' && event.completed === true
+    };
+    if (normalized.id !== event.id || category !== event.category ||
+        normalized.title !== event.title || normalized.time !== event.time ||
+        normalized.completed !== event.completed) migratedEvents = true;
+    return normalized;
+  });
+});
+if (migratedEvents) localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
 
 let calendarDate = new Date();
 let chosenDate = new Date(calendarDate);
@@ -17,6 +54,7 @@ function show(view) {
     button.classList.toggle('active', button.dataset.view === view));
   if (view === 'cal') drawCalendar();
   if (view === 'weather') loadWeather();
+  if (view === 'home') drawDailyGoals();
 }
 
 document.querySelectorAll('nav button[data-view]').forEach(button =>
@@ -28,16 +66,37 @@ function drawCalendar() {
   $('days').replaceChildren();
   const start = new Date(calendarDate.getFullYear(), calendarDate.getMonth(), 1);
   const offset = (start.getDay() + 6) % 7;
+  const todayKey = key(new Date());
 
   for (let i = 0; i < 42; i++) {
     const day = new Date(calendarDate.getFullYear(), calendarDate.getMonth(), 1 - offset + i);
+    const dayKey = key(day);
+    const events = data[dayKey] || [];
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = day.getDate() + ((data[key(day)] || []).length ? ' •' : '');
-    if (key(day) === key(chosenDate)) button.style.borderColor = '#2473d1';
+    button.classList.toggle('other-month', day.getMonth() !== calendarDate.getMonth());
+    button.classList.toggle('today', dayKey === todayKey);
+    button.classList.toggle('selected-day', dayKey === key(chosenDate));
+    button.setAttribute('aria-label', day.toLocaleDateString('fr-FR', { dateStyle: 'full' }) +
+      (events.length ? ', ' + events.length + (events.length === 1 ? ' élément' : ' éléments') : ''));
+
+    const dayNumber = document.createElement('span');
+    dayNumber.textContent = String(day.getDate());
+    button.append(dayNumber);
+    const dots = document.createElement('span');
+    dots.className = 'day-dots';
+    dots.setAttribute('aria-hidden', 'true');
+    events.slice(0, 5).forEach(event => {
+      const dot = document.createElement('i');
+      dot.className = 'day-dot';
+      dot.style.backgroundColor = EVENT_CATEGORIES[event.category]?.color || EVENT_CATEGORIES.appointment.color;
+      dots.append(dot);
+    });
+    button.append(dots);
     button.addEventListener('click', () => {
       chosenDate = day;
       calendarDate = new Date(day.getFullYear(), day.getMonth(), 1);
+      resetEventForm();
       drawCalendar();
     });
     $('days').append(button);
@@ -45,69 +104,181 @@ function drawCalendar() {
 
   $('date').textContent = chosenDate.toLocaleDateString('fr-FR', { dateStyle: 'full' });
   $('events').replaceChildren();
-  (data[key(chosenDate)] || []).forEach((event, index) => {
-    const li = document.createElement('li');
-    li.append(document.createTextNode(event.title + (event.time ? ' à ' + event.time : ' ')));
+  (data[key(chosenDate)] || []).forEach(event => {
+    const category = EVENT_CATEGORIES[event.category] || EVENT_CATEGORIES.appointment;
+    const item = document.createElement('li');
+    item.className = 'event-item';
+    item.style.setProperty('--event-color', category.color);
+
+    const content = document.createElement('div');
+    content.className = 'event-item-content';
+    content.append(document.createTextNode(event.title + (event.time ? ' à ' + event.time : '')));
+    const kind = document.createElement('span');
+    kind.className = 'event-kind';
+    kind.textContent = category.label;
+    content.append(kind);
+    if (event.completed) {
+      const completed = document.createElement('span');
+      completed.className = 'completed-label';
+      completed.textContent = '✓ Terminé';
+      content.append(completed);
+    }
+
     const actions = document.createElement('span');
     actions.className = 'event-actions';
-
     const edit = document.createElement('button');
     edit.type = 'button';
     edit.textContent = 'Modifier';
-    edit.addEventListener('click', () => {
-      const title = prompt('Titre de l’événement', event.title);
-      if (title === null) return;
-      const cleanTitle = title.trim();
-      if (!cleanTitle) return;
-      const time = prompt('Heure (HH:MM)', event.time || '');
-      if (time === null) return;
-      if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
-        alert('Saisissez une heure valide au format HH:MM.');
-        return;
-      }
-      event.title = cleanTitle;
-      event.time = time;
-      saveCalendar();
-    });
+    edit.addEventListener('click', () => editEvent(event));
 
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.textContent = 'Supprimer';
     remove.addEventListener('click', () => {
-      if (!confirm('Supprimer cet événement ?')) return;
-      data[key(chosenDate)].splice(index, 1);
+      if (!confirm('Supprimer cet élément du calendrier ?')) return;
+      data[key(chosenDate)] = data[key(chosenDate)].filter(item => item.id !== event.id);
       if (!data[key(chosenDate)].length) delete data[key(chosenDate)];
+      resetEventForm();
       saveCalendar();
     });
 
     actions.append(edit, remove);
-    li.append(actions);
-    $('events').append(li);
+    item.append(content, actions);
+    $('events').append(item);
   });
 }
 
+function editEvent(event) {
+  $('eventId').value = event.id;
+  $('title').value = event.title;
+  $('time').value = event.time;
+  $('category').value = event.category;
+  $('saveEvent').textContent = 'Enregistrer les modifications';
+  $('cancelEdit').classList.remove('hidden');
+  $('title').focus();
+}
+
+function resetEventForm() {
+  $('form').reset();
+  $('eventId').value = '';
+  $('saveEvent').textContent = 'Ajouter au calendrier';
+  $('cancelEdit').classList.add('hidden');
+}
+
+function drawDailyGoals() {
+  const today = key(new Date());
+  const goals = (data[today] || []).filter(event => event.category === 'goal');
+  const completed = goals.filter(event => event.completed).length;
+  const next = goals.find(event => !event.completed);
+  const section = $('dailyGoals');
+  section.replaceChildren();
+
+  const heading = document.createElement('div');
+  heading.className = 'daily-goals-heading';
+  const headingCopy = document.createElement('div');
+  const title = document.createElement('h2');
+  title.id = 'dailyGoalsTitle';
+  title.textContent = '🎯 Défis du jour';
+  const date = document.createElement('div');
+  date.className = 'daily-goals-date';
+  date.textContent = new Date().toLocaleDateString('fr-FR', { dateStyle: 'full' });
+  headingCopy.append(title, date);
+  heading.append(headingCopy);
+  if (goals.length) {
+    const progress = document.createElement('span');
+    progress.className = 'daily-goals-progress';
+    progress.textContent = completed + ' / ' + goals.length + ' terminés';
+    heading.append(progress);
+  }
+  section.append(heading);
+
+  const message = document.createElement('p');
+  message.className = 'daily-goals-message';
+  if (!goals.length) {
+    message.textContent = 'Aucun défi prévu aujourd’hui. Vous pouvez en ajouter dans le calendrier.';
+    section.append(message);
+    return;
+  }
+  if (!next) {
+    message.classList.add('celebration');
+    message.textContent = '🎉 Bravo ! Tous tes défis du jour sont réussis. Profite de ta journée !';
+    section.append(message);
+    return;
+  }
+
+  message.textContent = 'Voici le prochain défi à relever :';
+  section.append(message);
+  const row = document.createElement('label');
+  row.className = 'daily-goal-row';
+  const checkbox = document.createElement('input');
+  checkbox.type = 'checkbox';
+  checkbox.setAttribute('aria-label', 'Marquer « ' + next.title + ' » comme réussi');
+  checkbox.addEventListener('change', () => {
+    next.completed = checkbox.checked;
+    saveCalendar();
+  });
+  const copy = document.createElement('span');
+  const goalTitle = document.createElement('span');
+  goalTitle.className = 'daily-goal-title';
+  goalTitle.textContent = next.title;
+  copy.append(goalTitle);
+  if (next.time) {
+    const time = document.createElement('span');
+    time.className = 'daily-goal-time';
+    time.textContent = 'Prévu à ' + next.time;
+    copy.append(time);
+  }
+  row.append(checkbox, copy);
+  section.append(row);
+}
+
 function saveCalendar() {
-  localStorage.setItem('monapp-evenements-v1', JSON.stringify(data));
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   drawCalendar();
+  drawDailyGoals();
 }
 
 $('prev').addEventListener('click', () => {
   calendarDate = new Date(calendarDate.getFullYear(), calendarDate.getMonth() - 1, 1);
   chosenDate = new Date(calendarDate);
+  resetEventForm();
   drawCalendar();
 });
 $('next').addEventListener('click', () => {
   calendarDate = new Date(calendarDate.getFullYear(), calendarDate.getMonth() + 1, 1);
   chosenDate = new Date(calendarDate);
+  resetEventForm();
   drawCalendar();
 });
 $('form').addEventListener('submit', event => {
   event.preventDefault();
   const title = $('title').value.trim();
   if (!title) return;
-  (data[key(chosenDate)] ||= []).push({ title, time: $('time').value });
-  $('form').reset();
+  const dayEvents = data[key(chosenDate)] ||= [];
+  const existing = dayEvents.find(item => item.id === $('eventId').value);
+  if (existing) {
+    existing.title = title;
+    existing.time = $('time').value;
+    existing.category = $('category').value;
+    if (existing.category !== 'goal') existing.completed = false;
+  } else {
+    dayEvents.push({
+      id: createEventId(),
+      title,
+      time: $('time').value,
+      category: $('category').value,
+      completed: false
+    });
+  }
+  resetEventForm();
   saveCalendar();
+});
+$('cancelEdit').addEventListener('click', resetEventForm);
+
+drawDailyGoals();
+setInterval(drawDailyGoals, 60 * 1000);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) drawDailyGoals();
 });
 
 const WEATHER_LOCATION = {

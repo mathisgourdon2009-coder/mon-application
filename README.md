@@ -19,6 +19,10 @@ La météo récupère des prévisions réelles auprès d’Open-Meteo et nécess
 connexion Internet. Les modèles AROME et ARPEGE sont proposés via Open-Meteo ;
 il ne s’agit pas d’un appel direct à l’API officielle de Météo-France. Le
 calendrier, lui, conserve ses événements dans le stockage local du navigateur.
+Les éléments ajoutés au calendrier peuvent être classés par couleur ; seuls les
+éléments « Défi du jour » apparaissent sur l’accueil. Les défis réussis sont
+mémorisés pour la journée, et l’accueil félicite la personne lorsque tous les
+défis de cette journée sont terminés.
 
 ## Mises à jour
 
