@@ -1,1 +1,103 @@
-<!doctype html><html lang='fr'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><link rel='manifest' href='manifest.webmanifest'><title>Mon Application</title><style>body{font:16px system-ui;margin:0;background:#f5f7fb;color:#15233a}header{background:#101827;color:white;padding:20px}main{padding:22px;min-height:65vh}nav{position:sticky;bottom:0;background:white;display:flex;overflow:auto;gap:10px;padding:12px}button{padding:12px;border:1px solid #ccd7e6;border-radius:10px;background:#eef4fc;cursor:pointer}nav button{min-width:100px}.hidden{display:none}.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.grid button{padding:9px 0}input{padding:9px;margin:5px}li{margin:8px 0}</style><header>Mon Application</header><main><section id='home'><h1>🏠 Accueil</h1>Bienvenue !</section><section id='cal' class='hidden'><h1>📅 Calendrier</h1><button id='prev'>◀</button> <strong id='month'></strong> <button id='next'>▶</button><div class='grid' id='days'></div><h2 id='date'></h2><ul id='events'></ul><form id='form'><input id='title' placeholder='Événement' required maxlength='100'><input id='time' type='time'><button>Enregistrer</button></form></section></main><nav><button onclick='show("home")'>🏠 Accueil</button><button onclick='show("cal")'>📅 Calendrier</button><button>＋ 3</button><button>＋ 4</button><button>＋ 5</button><button>＋ 6</button><button>＋ 7</button><button>＋ 8</button></nav><script src='app.js'></script></html>
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <link rel="manifest" href="manifest.webmanifest">
+  <title>Mon Application</title>
+  <style>
+    :root{--ink:#15233a;--muted:#66758a;--blue:#2473d1;--panel:#fff;--line:#dfe6ef;--page:#f3f6fb}
+    *{box-sizing:border-box}
+    body{font:16px system-ui,-apple-system,sans-serif;margin:0;background:var(--page);color:var(--ink)}
+    header{background:#101827;color:#fff;padding:18px 22px;font-size:20px;font-weight:750}
+    main{width:min(1100px,100%);margin:auto;padding:20px 16px 24px;min-height:65vh}
+    button,input,select{font:inherit}
+    button{padding:10px 12px;border:1px solid #ccd7e6;border-radius:10px;background:#eef4fc;color:var(--ink);cursor:pointer}
+    button:hover{filter:brightness(.98)}
+    .hidden{display:none!important}
+    .page-title{display:flex;align-items:center;justify-content:space-between;gap:12px}
+    .weather-summary{border:0;border-radius:18px;padding:18px;color:#fff;background:linear-gradient(135deg,#4a90dc,#6bb9ed);box-shadow:0 10px 28px #6688ad24}
+    .weather-summary-main{display:flex;align-items:center;justify-content:space-between;gap:14px}
+    .weather-icon{font-size:58px;line-height:1}
+    .current-temp{font-size:52px;font-weight:800;line-height:1}
+    .weather-place{opacity:.9;margin-top:5px}
+    .weather-grid,.detail-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:14px}
+    .weather-summary .weather-grid{grid-template-columns:repeat(3,1fr)}
+    .metric{background:#ffffffea;border:1px solid var(--line);border-radius:12px;padding:10px;color:var(--ink)}
+    .weather-summary .metric{background:#ffffff20;border-color:#ffffff35;color:#fff}
+    .metric span{display:block;font-size:12px;color:var(--muted)}
+    .weather-summary .metric span{color:#eef6ff}
+    .metric strong{display:block;margin-top:3px;font-size:16px}
+    .weather-page-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}
+    .weather-page-toolbar select{padding:9px;border:1px solid var(--line);border-radius:9px;background:#fff}
+    .section-card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:12px}
+    .section-card h2{margin:0 0 12px;font-size:18px}
+    .hourly-scroll,.daily-grid{display:flex;gap:9px;overflow-x:auto;padding-bottom:5px}
+    .hour-card{min-width:112px;border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center}
+    .hour-card strong{display:block;font-size:19px}
+    .day-card{min-width:145px;border:1px solid var(--line);border-radius:12px;padding:12px}
+    .day-card .temps{font-size:20px;font-weight:750}
+    .weather-error{border:1px solid #efb9b9;background:#fff1f1;color:#8e2d2d;border-radius:12px;padding:12px;margin-top:12px}
+    .source-note{color:var(--muted);font-size:13px;line-height:1.5;margin:10px 2px 0}
+    .grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+    .grid button{padding:9px 0}
+    input{padding:9px;margin:5px;border:1px solid var(--line);border-radius:8px}
+    li{margin:10px 0}
+    .event-actions{display:inline-flex;gap:5px;margin-left:6px}
+    nav{position:sticky;bottom:0;z-index:20;background:#fff;border-top:1px solid var(--line);display:flex;overflow-x:auto;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
+    nav button{min-width:94px;white-space:nowrap}
+    nav button.active{background:#dcecff;border-color:#aacaf1}
+    @media(max-width:600px){header{padding:15px}.weather-summary-main{align-items:flex-start}.weather-summary .weather-grid{grid-template-columns:repeat(2,1fr)}.weather-grid,.detail-grid{grid-template-columns:repeat(2,1fr)}.grid button{padding:8px 2px}.current-temp{font-size:44px}.weather-icon{font-size:48px}}
+  </style>
+</head>
+<body>
+  <header>Mon Application</header>
+  <main>
+    <section id="home">
+      <div class="page-title"><h1>🏠 Accueil</h1></div>
+      <button class="weather-summary" id="homeWeather" type="button" aria-label="Ouvrir la météo détaillée">
+        <span id="homeWeatherLoading">Chargement de la météo…</span>
+      </button>
+      <p style="color:var(--muted)">Bienvenue !</p>
+    </section>
+    <section id="weather" class="hidden">
+      <div class="page-title"><h1>🌤️ Météo</h1></div>
+      <div class="weather-page-toolbar">
+        <label for="weatherSource">Source</label>
+        <select id="weatherSource">
+          <option value="best_match">Meilleur modèle</option>
+          <option value="arome_seamless">AROME</option>
+          <option value="arpege_world">ARPEGE</option>
+        </select>
+        <button id="refreshWeather" type="button">Actualiser</button>
+      </div>
+      <div id="weatherError" class="weather-error hidden" role="alert"></div>
+      <div id="weatherDetail"></div>
+    </section>
+    <section id="cal" class="hidden">
+      <h1>📅 Calendrier</h1>
+      <button id="prev" type="button">◀</button> <strong id="month"></strong> <button id="next" type="button">▶</button>
+      <div class="grid" id="days"></div>
+      <h2 id="date"></h2>
+      <ul id="events"></ul>
+      <form id="form">
+        <input id="title" placeholder="Événement" required maxlength="100">
+        <input id="time" type="time">
+        <button type="submit">Enregistrer</button>
+      </form>
+    </section>
+  </main>
+  <nav aria-label="Raccourcis">
+    <button class="active" data-view="home" type="button">🏠 Accueil</button>
+    <button data-view="cal" type="button">📅 Calendrier</button>
+    <button data-view="weather" type="button">🌤️ Météo</button>
+    <button type="button" disabled>＋ 4</button>
+    <button type="button" disabled>＋ 5</button>
+    <button type="button" disabled>＋ 6</button>
+    <button type="button" disabled>＋ 7</button>
+    <button type="button" disabled>＋ 8</button>
+  </nav>
+  <script src="app.js"></script>
+</body>
+</html>

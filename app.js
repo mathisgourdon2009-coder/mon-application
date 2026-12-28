@@ -1,1 +1,326 @@
-const $=x=>document.getElementById(x);let data={};try{data=JSON.parse(localStorage.getItem('monapp-evenements-v1')||'{}')}catch(e){}let d=new Date(),chosen=new Date(d);function key(x){return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')}function show(v){$('home').classList.toggle('hidden',v!=='home');$('cal').classList.toggle('hidden',v!=='cal');if(v==='cal')draw()}function draw(){$('month').textContent=d.toLocaleDateString('fr-FR',{month:'long',year:'numeric'});$('days').replaceChildren();let start=new Date(d.getFullYear(),d.getMonth(),1);let off=(start.getDay()+6)%7;for(let i=0;i<42;i++){let day=new Date(d.getFullYear(),d.getMonth(),1-off+i);let b=document.createElement('button');b.textContent=day.getDate()+((data[key(day)]||[]).length?' •':'');b.onclick=()=>{chosen=day;d=new Date(day.getFullYear(),day.getMonth(),1);draw()};$('days').append(b)}$('date').textContent=chosen.toLocaleDateString('fr-FR',{dateStyle:'full'});$('events').replaceChildren();(data[key(chosen)]||[]).forEach((ev,i)=>{let li=document.createElement('li');li.textContent=ev.title+(ev.time?' à '+ev.time:'')+' ';let edit=document.createElement('button');edit.textContent='Modifier';edit.onclick=()=>{let title=prompt('Modifier',ev.title);if(title&&title.trim()){ev.title=title.trim();save()}};let del=document.createElement('button');del.textContent='Supprimer';del.onclick=()=>{if(confirm('Supprimer ?')){data[key(chosen)].splice(i,1);save()}};li.append(edit,del);$('events').append(li)})}function save(){localStorage.setItem('monapp-evenements-v1',JSON.stringify(data));draw()}$('prev').onclick=()=>{d=new Date(d.getFullYear(),d.getMonth()-1,1);chosen=new Date(d);draw()};$('next').onclick=()=>{d=new Date(d.getFullYear(),d.getMonth()+1,1);chosen=new Date(d);draw()};$('form').onsubmit=e=>{e.preventDefault();let title=$('title').value.trim();if(!title)return;(data[key(chosen)]||(data[key(chosen)]=[])).push({title,time:$('time').value});$('form').reset();save()};if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+const $ = id => document.getElementById(id);
+
+let data = {};
+try {
+  data = JSON.parse(localStorage.getItem('monapp-evenements-v1') || '{}');
+} catch (error) {}
+
+let calendarDate = new Date();
+let chosenDate = new Date(calendarDate);
+const key = date => date.getFullYear() + '-' +
+  String(date.getMonth() + 1).padStart(2, '0') + '-' +
+  String(date.getDate()).padStart(2, '0');
+
+function show(view) {
+  ['home', 'weather', 'cal'].forEach(id => $(id).classList.toggle('hidden', id !== view));
+  document.querySelectorAll('nav button[data-view]').forEach(button =>
+    button.classList.toggle('active', button.dataset.view === view));
+  if (view === 'cal') drawCalendar();
+  if (view === 'weather') loadWeather();
+}
+
+document.querySelectorAll('nav button[data-view]').forEach(button =>
+  button.addEventListener('click', () => show(button.dataset.view)));
+$('homeWeather').addEventListener('click', () => show('weather'));
+
+function drawCalendar() {
+  $('month').textContent = calendarDate.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+  $('days').replaceChildren();
+  const start = new Date(calendarDate.getFullYear(), calendarDate.getMonth(), 1);
+  const offset = (start.getDay() + 6) % 7;
+
+  for (let i = 0; i < 42; i++) {
+    const day = new Date(calendarDate.getFullYear(), calendarDate.getMonth(), 1 - offset + i);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = day.getDate() + ((data[key(day)] || []).length ? ' •' : '');
+    if (key(day) === key(chosenDate)) button.style.borderColor = '#2473d1';
+    button.addEventListener('click', () => {
+      chosenDate = day;
+      calendarDate = new Date(day.getFullYear(), day.getMonth(), 1);
+      drawCalendar();
+    });
+    $('days').append(button);
+  }
+
+  $('date').textContent = chosenDate.toLocaleDateString('fr-FR', { dateStyle: 'full' });
+  $('events').replaceChildren();
+  (data[key(chosenDate)] || []).forEach((event, index) => {
+    const li = document.createElement('li');
+    li.append(document.createTextNode(event.title + (event.time ? ' à ' + event.time : ' ')));
+    const actions = document.createElement('span');
+    actions.className = 'event-actions';
+
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.textContent = 'Modifier';
+    edit.addEventListener('click', () => {
+      const title = prompt('Titre de l’événement', event.title);
+      if (title === null) return;
+      const cleanTitle = title.trim();
+      if (!cleanTitle) return;
+      const time = prompt('Heure (HH:MM)', event.time || '');
+      if (time === null) return;
+      if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+        alert('Saisissez une heure valide au format HH:MM.');
+        return;
+      }
+      event.title = cleanTitle;
+      event.time = time;
+      saveCalendar();
+    });
+
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = 'Supprimer';
+    remove.addEventListener('click', () => {
+      if (!confirm('Supprimer cet événement ?')) return;
+      data[key(chosenDate)].splice(index, 1);
+      if (!data[key(chosenDate)].length) delete data[key(chosenDate)];
+      saveCalendar();
+    });
+
+    actions.append(edit, remove);
+    li.append(actions);
+    $('events').append(li);
+  });
+}
+
+function saveCalendar() {
+  localStorage.setItem('monapp-evenements-v1', JSON.stringify(data));
+  drawCalendar();
+}
+
+$('prev').addEventListener('click', () => {
+  calendarDate = new Date(calendarDate.getFullYear(), calendarDate.getMonth() - 1, 1);
+  chosenDate = new Date(calendarDate);
+  drawCalendar();
+});
+$('next').addEventListener('click', () => {
+  calendarDate = new Date(calendarDate.getFullYear(), calendarDate.getMonth() + 1, 1);
+  chosenDate = new Date(calendarDate);
+  drawCalendar();
+});
+$('form').addEventListener('submit', event => {
+  event.preventDefault();
+  const title = $('title').value.trim();
+  if (!title) return;
+  (data[key(chosenDate)] ||= []).push({ title, time: $('time').value });
+  $('form').reset();
+  saveCalendar();
+});
+
+const WEATHER_LOCATION = {
+  name: 'Cugnaux',
+  region: 'près de Toulouse',
+  latitude: 43.5387,
+  longitude: 1.3444
+};
+
+const WEATHER_CODES = {
+  0: ['Ciel dégagé', '☀️'],
+  1: ['Plutôt dégagé', '🌤️'],
+  2: ['Partiellement nuageux', '⛅'],
+  3: ['Couvert', '☁️'],
+  45: ['Brouillard', '🌫️'],
+  48: ['Brouillard givrant', '🌫️'],
+  51: ['Bruine légère', '🌦️'],
+  53: ['Bruine', '🌦️'],
+  55: ['Bruine forte', '🌦️'],
+  56: ['Bruine verglaçante légère', '🌧️'],
+  57: ['Bruine verglaçante', '🌧️'],
+  61: ['Pluie faible', '🌧️'],
+  63: ['Pluie', '🌧️'],
+  65: ['Pluie forte', '🌧️'],
+  66: ['Pluie verglaçante légère', '🌧️'],
+  67: ['Pluie verglaçante', '🌧️'],
+  71: ['Neige faible', '🌨️'],
+  73: ['Neige', '🌨️'],
+  75: ['Neige forte', '❄️'],
+  77: ['Grains de neige', '🌨️'],
+  80: ['Averses faibles', '🌦️'],
+  81: ['Averses', '🌦️'],
+  82: ['Averses fortes', '⛈️'],
+  85: ['Averses de neige faibles', '🌨️'],
+  86: ['Averses de neige fortes', '🌨️'],
+  95: ['Orages', '⛈️'],
+  96: ['Orages avec grêle légère', '⛈️'],
+  99: ['Orages avec grêle', '⛈️']
+};
+
+let weatherData = null;
+let weatherLoadPromise = null;
+
+function weatherDescription(code) {
+  return WEATHER_CODES[code] || ['Conditions indéterminées', '🌡️'];
+}
+
+function number(value, digits = 0) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return '—';
+  return Number(value).toFixed(digits);
+}
+
+function isoHourLabel(iso) {
+  const date = new Date(iso);
+  return date.toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+function isoDayLabel(iso) {
+  const date = new Date(iso + 'T12:00:00');
+  return date.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+function metric(label, value) {
+  return '<div class="metric"><span>' + label + '</span><strong>' + value + '</strong></div>';
+}
+
+function buildWeatherUrl(model) {
+  const params = new URLSearchParams({
+    latitude: WEATHER_LOCATION.latitude,
+    longitude: WEATHER_LOCATION.longitude,
+    timezone: 'Europe/Paris',
+    forecast_days: '7',
+    models: model,
+    current: 'temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,rain,weather_code,wind_speed_10m,wind_gusts_10m',
+    hourly: 'temperature_2m,apparent_temperature,precipitation_probability,precipitation,rain,weather_code,wind_speed_10m,wind_gusts_10m,relative_humidity_2m',
+    daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max'
+  });
+  return 'https://api.open-meteo.com/v1/forecast?' + params.toString();
+}
+
+async function loadWeather(force = false) {
+  const model = $('weatherSource').value;
+  const cacheKey = 'monapp-weather-v1-' + model;
+
+  if (!force && weatherData && weatherData.model === model) return;
+  if (!force && weatherLoadPromise) return weatherLoadPromise;
+
+  $('weatherError').classList.add('hidden');
+  $('homeWeatherLoading') && ($('homeWeatherLoading').textContent = 'Chargement de la météo…');
+
+  weatherLoadPromise = (async () => {
+    try {
+      if (!force) {
+        try {
+          const cached = JSON.parse(localStorage.getItem(cacheKey));
+          if (cached && Date.now() - cached.savedAt < 30 * 60 * 1000) {
+            renderWeather(cached.data, model);
+          }
+        } catch (error) {}
+      }
+
+      const response = await fetch(buildWeatherUrl(model), { cache: 'no-store' });
+      if (!response.ok) throw new Error('Le service météo a répondu avec une erreur');
+      const data = await response.json();
+      if (!data.current || !data.hourly || !data.daily) throw new Error('Les données météo sont incomplètes');
+
+      localStorage.setItem(cacheKey, JSON.stringify({ savedAt: Date.now(), data }));
+      renderWeather(data, model);
+    } catch (error) {
+      if (!weatherData) {
+        $('weatherError').textContent = 'Impossible de récupérer la météo. Vérifiez votre connexion Internet puis réessayez.';
+        $('weatherError').classList.remove('hidden');
+        $('homeWeather').innerHTML = '<span>⚠️ Météo indisponible — vérifiez votre connexion</span>';
+        $('weatherDetail').innerHTML = '';
+      } else {
+        $('weatherError').textContent = 'Impossible d’actualiser la météo. Les dernières données disponibles sont conservées.';
+        $('weatherError').classList.remove('hidden');
+      }
+    } finally {
+      weatherLoadPromise = null;
+    }
+  })();
+
+  return weatherLoadPromise;
+}
+
+function renderWeather(data, model) {
+  weatherData = { ...data, model };
+  const current = data.current;
+  const [condition, icon] = weatherDescription(current.weather_code);
+  const daily = data.daily;
+  const rainRisk = data.hourly.precipitation_probability?.[0] ??
+    daily.precipitation_probability_max?.[0];
+
+  $('homeWeather').innerHTML =
+    '<div class="weather-summary-main">' +
+      '<div><div style="font-size:14px;text-align:left;opacity:.9">Cugnaux · maintenant</div>' +
+      '<div class="current-temp">' + number(current.temperature_2m, 0) + '°</div>' +
+      '<div>' + condition + '</div></div>' +
+      '<div class="weather-icon">' + icon + '</div>' +
+    '</div>' +
+    '<div class="weather-grid">' +
+      metric('Ressenti', number(current.apparent_temperature, 0) + '°') +
+      metric('Min / Max', number(daily.temperature_2m_min?.[0], 0) + '° / ' + number(daily.temperature_2m_max?.[0], 0) + '°') +
+      metric('Pluie', number(rainRisk, 0) + ' %') +
+      metric('Vent', number(current.wind_speed_10m, 0) + ' km/h') +
+      metric('Humidité', number(current.relative_humidity_2m, 0) + ' %') +
+      metric('Source', sourceLabel(model)) +
+    '</div>';
+
+  const nowIndex = data.hourly.time.findIndex(time => new Date(time) >= new Date());
+  const hourlyStart = nowIndex >= 0 ? nowIndex : 0;
+  let hourlyCards = '';
+  for (let i = hourlyStart; i < Math.min(hourlyStart + 24, data.hourly.time.length); i++) {
+    const [, hourlyIcon] = weatherDescription(data.hourly.weather_code[i]);
+    hourlyCards += '<div class="hour-card">' +
+      '<span>' + isoHourLabel(data.hourly.time[i]) + '</span>' +
+      '<div style="font-size:28px">' + hourlyIcon + '</div>' +
+      '<strong>' + number(data.hourly.temperature_2m[i], 0) + '°</strong>' +
+      '<div>' + number(data.hourly.precipitation_probability[i], 0) + ' % pluie</div>' +
+      '<div>' + number(data.hourly.precipitation[i], 1) + ' mm</div>' +
+      '<div>Vent ' + number(data.hourly.wind_speed_10m[i], 0) + ' km/h</div>' +
+      '<div>Rafales ' + number(data.hourly.wind_gusts_10m[i], 0) + ' km/h</div>' +
+      '<div>Hum. ' + number(data.hourly.relative_humidity_2m[i], 0) + ' %</div>' +
+    '</div>';
+  }
+
+  let dailyCards = '';
+  for (let i = 0; i < data.daily.time.length; i++) {
+    const [, dailyIcon] = weatherDescription(data.daily.weather_code[i]);
+    dailyCards += '<div class="day-card">' +
+      '<strong>' + isoDayLabel(data.daily.time[i]) + '</strong>' +
+      '<div style="font-size:32px">' + dailyIcon + '</div>' +
+      '<div class="temps">' + number(data.daily.temperature_2m_min[i], 0) + '° / ' + number(data.daily.temperature_2m_max[i], 0) + '°</div>' +
+      '<div>Pluie : ' + number(data.daily.precipitation_probability_max[i], 0) + '%</div>' +
+      '<div>Précip. : ' + number(data.daily.precipitation_sum[i], 1) + ' mm</div>' +
+      '<div>Vent : ' + number(data.daily.wind_speed_10m_max[i], 0) + ' km/h</div>' +
+      '<div>Rafales : ' + number(data.daily.wind_gusts_10m_max[i], 0) + ' km/h</div>' +
+    '</div>';
+  }
+
+  $('weatherDetail').innerHTML =
+    '<div class="section-card">' +
+      '<h2>Maintenant — ' + WEATHER_LOCATION.name + '</h2>' +
+      '<div class="weather-summary-main"><div><div class="current-temp" style="color:#2473d1">' + number(current.temperature_2m, 1) + '°</div><div>' + condition + '</div></div><div class="weather-icon">' + icon + '</div></div>' +
+      '<div class="detail-grid">' +
+        metric('Température ressentie', number(current.apparent_temperature, 1) + ' °C') +
+        metric('Humidité', number(current.relative_humidity_2m, 0) + ' %') +
+        metric('Précipitations actuelles', number(current.precipitation, 1) + ' mm') +
+        metric('Pluie', number(current.rain, 1) + ' mm') +
+        metric('Vent', number(current.wind_speed_10m, 1) + ' km/h') +
+        metric('Rafales', number(current.wind_gusts_10m, 1) + ' km/h') +
+      '</div>' +
+    '</div>' +
+    '<div class="section-card"><h2>Prévisions heure par heure</h2><div class="hourly-scroll">' + hourlyCards + '</div></div>' +
+    '<div class="section-card"><h2>Prochains jours</h2><div class="daily-grid">' + dailyCards + '</div></div>' +
+    '<p class="source-note">Données fournies par <strong>Open-Meteo</strong>, avec le modèle choisi : ' + sourceLabel(model) + '. ' +
+    'AROME et ARPEGE sont des modèles météorologiques mis à disposition via Open-Meteo ; ils ne sont pas présentés comme une connexion directe à une API officielle de Météo-France. ' +
+    'Dernière récupération : ' + new Date().toLocaleString('fr-FR') + '.</p>';
+}
+
+function sourceLabel(model) {
+  if (model === 'arome_seamless') return 'AROME via Open-Meteo';
+  if (model === 'arpege_world') return 'ARPEGE via Open-Meteo';
+  return 'Meilleur modèle via Open-Meteo';
+}
+
+$('weatherSource').addEventListener('change', () => loadWeather(true));
+$('refreshWeather').addEventListener('click', () => loadWeather(true));
+
+drawCalendar();
+loadWeather();
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
