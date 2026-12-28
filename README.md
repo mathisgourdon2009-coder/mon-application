@@ -24,8 +24,11 @@ Les éléments ajoutés au calendrier peuvent être classés par couleur ; seuls
 mémorisés pour la journée, et l’accueil félicite la personne lorsque tous les
 défis de cette journée sont terminés.
 
-La page météo permet de comparer le modèle automatique d’Open-Meteo avec
-AROME (détail régional, courte échéance) et ARPEGE (couverture plus large).
+Le modèle météo sélectionné par défaut est `meteofrance_seamless` : Open-Meteo
+enchaîne AROME (détail régional, courte échéance) et ARPEGE (prévisions à plus
+grande échéance). Il est également possible de choisir « Meilleur modèle
+Open-Meteo » ou un modèle séparé. Toutes ces données passent par Open-Meteo ;
+aucune n’est récupérée par un appel direct à l’API officielle de Météo-France.
 Le radar animé RainViewer concerne les précipitations observées récemment et
 sa courte extrapolation quand elle est disponible. Les autres cartes sont des
 prévisions Open-Meteo horaires sur sept jours, échantillonnées sur 49 points :
@@ -33,11 +36,13 @@ probabilité et quantité de précipitations, température et ressenti, nuages,
 vent et rafales, humidité, point de rosée, pression, UV et neige. Elles ne
 représentent pas des observations radar.
 
-Le bouton « Me localiser » demande l’autorisation du navigateur. Si elle est
-accordée, un point rouge indique la position et la carte charge des prévisions
-autour de celle-ci. Les coordonnées sont transmises à Open-Meteo pour cette
-requête mais ne sont pas enregistrées par l’application. La météo, le fond de
-carte et les images radar nécessitent une connexion Internet.
+À la première ouverture de la page météo, le navigateur demande l’autorisation
+de localisation. Si elle est accordée, la météo et la carte se centrent sur la
+position, indiquée par un point rouge. Le bouton « Me localiser » permet de
+réessayer. Sans autorisation, Cugnaux reste utilisé. Les coordonnées sont
+transmises à Open-Meteo pour obtenir les prévisions, mais ne sont pas
+enregistrées par l’application. La météo, le fond de carte et les images radar
+nécessitent une connexion Internet.
 
 ## Mises à jour
 

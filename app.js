@@ -56,6 +56,10 @@ function show(view) {
   if (view === 'weather') {
     loadWeather();
     initializeWeatherMap();
+    if (!locationRequestStarted) {
+      locationRequestStarted = true;
+      locateMapUser();
+    }
   }
   if (view === 'home') drawDailyGoals();
 }
@@ -334,11 +338,21 @@ let mapForecastPromise = null;
 let radarFrames = [];
 let radarPastCount = 0;
 let userPosition = null;
+let locationRequestStarted = false;
 let userMarker = null;
 let userAccuracyCircle = null;
 let mapAnimationTimer = null;
 let mapTimelineMode = 'radar';
 let mapLayerRequestId = 0;
+
+function activeWeatherLocation() {
+  if (!userPosition) return WEATHER_LOCATION;
+  return {
+    name: 'Votre position',
+    latitude: userPosition.latitude,
+    longitude: userPosition.longitude
+  };
+}
 
 function weatherDescription(code) {
   return WEATHER_CODES[code] || ['Conditions indéterminées', '🌡️'];
@@ -373,9 +387,10 @@ function metric(label, value) {
 }
 
 function buildWeatherUrl(model) {
+  const location = activeWeatherLocation();
   const params = new URLSearchParams({
-    latitude: WEATHER_LOCATION.latitude,
-    longitude: WEATHER_LOCATION.longitude,
+    latitude: location.latitude,
+    longitude: location.longitude,
     timezone: 'Europe/Paris',
     forecast_days: '7',
     models: model,
@@ -388,7 +403,8 @@ function buildWeatherUrl(model) {
 
 async function loadWeather(force = false) {
   const model = $('weatherSource').value;
-  const cacheKey = 'monapp-weather-v1-' + model;
+  const requestUsesPosition = Boolean(userPosition);
+  const cacheKey = requestUsesPosition ? null : 'monapp-weather-v1-' + model;
 
   if (!force && weatherData && weatherData.model === model) return;
   if (!force && weatherLoadPromise && weatherLoadModel === model) return weatherLoadPromise;
@@ -399,7 +415,7 @@ async function loadWeather(force = false) {
 
   weatherLoadPromise = (async () => {
     try {
-      if (!force) {
+      if (!force && cacheKey) {
         try {
           const cached = JSON.parse(localStorage.getItem(cacheKey));
           if (cached && cached.data && Date.now() - cached.savedAt < 30 * 60 * 1000 &&
@@ -414,12 +430,12 @@ async function loadWeather(force = false) {
       const data = await response.json();
       if (!data.current || !data.hourly || !data.daily) throw new Error('Les données météo sont incomplètes');
 
-      localStorage.setItem(cacheKey, JSON.stringify({ savedAt: Date.now(), data }));
+      if (cacheKey) localStorage.setItem(cacheKey, JSON.stringify({ savedAt: Date.now(), data }));
       if (requestId !== weatherRequestId || $('weatherSource').value !== model) return;
       renderWeather(data, model);
     } catch (error) {
       if (requestId !== weatherRequestId || $('weatherSource').value !== model) return;
-      if (!weatherData || weatherData.model !== model) {
+      if ((!weatherData || weatherData.model !== model) && cacheKey) {
         try {
           const cached = JSON.parse(localStorage.getItem(cacheKey));
           if (cached && cached.data) renderWeather(cached.data, model);
@@ -456,10 +472,11 @@ function renderWeather(data, model) {
   const rainRiskIndex = currentHourIndex >= 0 ? currentHourIndex : 0;
   const rainRisk = data.hourly.precipitation_probability?.[rainRiskIndex] ??
     daily.precipitation_probability_max?.[0];
+  const locationName = activeWeatherLocation().name;
 
   $('homeWeather').innerHTML =
     '<div class="weather-summary-main">' +
-      '<div><div style="font-size:14px;text-align:left;opacity:.9">Cugnaux · maintenant</div>' +
+      '<div><div style="font-size:14px;text-align:left;opacity:.9">' + locationName + ' · maintenant</div>' +
       '<div class="current-temp">' + number(current.temperature_2m, 0) + '°</div>' +
       '<div>' + condition + '</div></div>' +
       '<div class="weather-icon">' + icon + '</div>' +
@@ -506,7 +523,7 @@ function renderWeather(data, model) {
 
   $('weatherDetail').innerHTML =
     '<div class="section-card">' +
-      '<h2>Maintenant — ' + WEATHER_LOCATION.name + '</h2>' +
+      '<h2>Maintenant — ' + locationName + '</h2>' +
       '<div class="weather-summary-main"><div><div class="current-temp" style="color:#2473d1">' + number(current.temperature_2m, 1) + '°</div><div>' + condition + '</div></div><div class="weather-icon">' + icon + '</div></div>' +
       '<div class="detail-grid">' +
         metric('Température ressentie', number(current.apparent_temperature, 1) + ' °C') +
@@ -526,6 +543,7 @@ function renderWeather(data, model) {
 }
 
 function sourceLabel(model) {
+  if (model === 'meteofrance_seamless') return 'AROME + ARPEGE via Open-Meteo';
   if (model === 'arome_seamless') return 'AROME via Open-Meteo';
   if (model === 'arpege_world') return 'ARPEGE via Open-Meteo';
   return 'Meilleur modèle via Open-Meteo';
@@ -535,6 +553,7 @@ function updateModelExplanation() {
   const model = $('weatherSource').value;
   const explanations = {
     best_match: 'Open‑Meteo choisit automatiquement, parmi les modèles disponibles, celui qui convient le mieux au lieu et à la période. Ce n’est pas une moyenne des modèles.',
+    meteofrance_seamless: 'Le modèle combiné Météo‑France enchaîne AROME pour le détail régional à courte échéance et ARPEGE pour prolonger les prévisions. Il est fourni par Open‑Meteo ; ce n’est pas un appel direct à l’API officielle de Météo‑France.',
     arome_seamless: 'AROME est un modèle régional à mailles fines de Météo‑France, utile pour le détail local à courte échéance. Sa portée de prévision est plus courte. Les données arrivent ici via Open‑Meteo.',
     arpege_world: 'ARPEGE est un modèle de Météo‑France à couverture mondiale, utile pour suivre l’évolution à plus grande échéance ; le détail local est moins fin qu’AROME. Les données arrivent ici via Open‑Meteo.'
   };
@@ -945,6 +964,11 @@ function locateMapUser() {
       longitude: position.coords.longitude,
       accuracy: position.coords.accuracy
     };
+    weatherData = null;
+    $('homeWeather').innerHTML = '<span>Chargement de la météo pour votre position…</span>';
+    $('weatherDetail').replaceChildren();
+    $('weatherError').classList.add('hidden');
+    loadWeather(true);
     if (userMarker) weatherMap.removeLayer(userMarker);
     if (userAccuracyCircle) weatherMap.removeLayer(userAccuracyCircle);
     userMarker = L.circleMarker([userPosition.latitude, userPosition.longitude], {

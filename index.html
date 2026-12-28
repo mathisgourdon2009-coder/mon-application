@@ -110,13 +110,14 @@
       <div class="weather-page-toolbar">
         <label for="weatherSource">Modèle météo</label>
         <select id="weatherSource">
-          <option value="best_match">Meilleur modèle (automatique)</option>
+          <option value="meteofrance_seamless" selected>Météo‑France combiné (AROME + ARPEGE)</option>
+          <option value="best_match">Meilleur modèle Open‑Meteo (automatique)</option>
           <option value="arome_seamless">AROME (détail local, court terme)</option>
           <option value="arpege_world">ARPEGE (plus large, plus longue échéance)</option>
         </select>
         <button id="refreshWeather" type="button">Actualiser</button>
       </div>
-      <p id="modelExplanation" class="model-explanation">Open‑Meteo choisit automatiquement un modèle adapté à la position et à l’échéance. Les données affichées sont fournies par Open‑Meteo.</p>
+      <p id="modelExplanation" class="model-explanation">Le modèle combiné enchaîne AROME et ARPEGE selon le lieu et l’échéance. Les données sont fournies par Open‑Meteo, pas par une connexion directe à l’API officielle de Météo‑France.</p>
       <div id="weatherError" class="weather-error hidden" role="alert"></div>
       <div class="section-card radar-card">
         <h2>🗺️ Radar et carte des prévisions</h2>
@@ -151,7 +152,7 @@
           <output id="mapTimeLabel" for="mapTimeline">—</output>
         </div>
         <div class="radar-legend"><strong id="legendTitle">Légende</strong><span class="legend-gradient" aria-hidden="true"></span><span id="legendRange">Chargement…</span></div>
-        <p class="map-attribution-note">Carte : OpenStreetMap. Radar observé : RainViewer. Les autres couches sont des prévisions Open‑Meteo, pas des observations radar. Le point rouge n’apparaît qu’après avoir demandé et autorisé la géolocalisation. La position n’est pas enregistrée par l’application, mais ses coordonnées sont transmises à Open‑Meteo pour calculer la carte autour de vous.</p>
+        <p class="map-attribution-note">Carte : OpenStreetMap. Radar observé : RainViewer. Les autres couches sont des prévisions Open‑Meteo, pas des observations radar. À la première ouverture de cette page, le navigateur peut demander l’autorisation de géolocalisation. Le point rouge n’apparaît qu’après votre accord. La position n’est pas enregistrée par l’application, mais ses coordonnées sont transmises à Open‑Meteo pour calculer les prévisions autour de vous.</p>
       </div>
       <div id="weatherDetail"></div>
     </section>
