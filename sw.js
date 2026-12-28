@@ -17,7 +17,8 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
-  if (url.pathname.startsWith('/mon-application/')) {
+  const scope = new URL(self.registration.scope);
+  if (url.origin === scope.origin && url.pathname.startsWith(scope.pathname)) {
     event.respondWith(
       fetch(event.request)
         .then(response => {

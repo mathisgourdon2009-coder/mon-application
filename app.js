@@ -150,6 +150,8 @@ const WEATHER_CODES = {
 
 let weatherData = null;
 let weatherLoadPromise = null;
+let weatherLoadModel = null;
+let weatherRequestId = 0;
 
 function weatherDescription(code) {
   return WEATHER_CODES[code] || ['Conditions indéterminées', '🌡️'];
@@ -161,13 +163,22 @@ function number(value, digits = 0) {
 }
 
 function isoHourLabel(iso) {
-  const date = new Date(iso);
-  return date.toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const [datePart, timePart = '00:00'] = iso.split('T');
+  const [year, month, day] = datePart.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day, 12));
+  return date.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', timeZone: 'UTC' }) +
+    ' · ' + timePart.slice(0, 5);
 }
 
 function isoDayLabel(iso) {
-  const date = new Date(iso + 'T12:00:00');
-  return date.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+  const [year, month, day] = iso.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day, 12));
+  return date.toLocaleDateString('fr-FR', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC'
+  });
 }
 
 function metric(label, value) {
@@ -193,17 +204,19 @@ async function loadWeather(force = false) {
   const cacheKey = 'monapp-weather-v1-' + model;
 
   if (!force && weatherData && weatherData.model === model) return;
-  if (!force && weatherLoadPromise) return weatherLoadPromise;
+  if (!force && weatherLoadPromise && weatherLoadModel === model) return weatherLoadPromise;
 
   $('weatherError').classList.add('hidden');
-  $('homeWeatherLoading') && ($('homeWeatherLoading').textContent = 'Chargement de la météo…');
+  const requestId = ++weatherRequestId;
+  weatherLoadModel = model;
 
   weatherLoadPromise = (async () => {
     try {
       if (!force) {
         try {
           const cached = JSON.parse(localStorage.getItem(cacheKey));
-          if (cached && Date.now() - cached.savedAt < 30 * 60 * 1000) {
+          if (cached && cached.data && Date.now() - cached.savedAt < 30 * 60 * 1000 &&
+              requestId === weatherRequestId && $('weatherSource').value === model) {
             renderWeather(cached.data, model);
           }
         } catch (error) {}
@@ -215,19 +228,30 @@ async function loadWeather(force = false) {
       if (!data.current || !data.hourly || !data.daily) throw new Error('Les données météo sont incomplètes');
 
       localStorage.setItem(cacheKey, JSON.stringify({ savedAt: Date.now(), data }));
+      if (requestId !== weatherRequestId || $('weatherSource').value !== model) return;
       renderWeather(data, model);
     } catch (error) {
-      if (!weatherData) {
-        $('weatherError').textContent = 'Impossible de récupérer la météo. Vérifiez votre connexion Internet puis réessayez.';
-        $('weatherError').classList.remove('hidden');
+      if (requestId !== weatherRequestId || $('weatherSource').value !== model) return;
+      if (!weatherData || weatherData.model !== model) {
+        try {
+          const cached = JSON.parse(localStorage.getItem(cacheKey));
+          if (cached && cached.data) renderWeather(cached.data, model);
+        } catch (cacheError) {}
+      }
+      if (!weatherData || weatherData.model !== model) {
+        weatherData = null;
         $('homeWeather').innerHTML = '<span>⚠️ Météo indisponible — vérifiez votre connexion</span>';
         $('weatherDetail').innerHTML = '';
+        $('weatherError').textContent = 'Impossible de récupérer la météo pour cette source. Vérifiez votre connexion Internet puis réessayez.';
       } else {
-        $('weatherError').textContent = 'Impossible d’actualiser la météo. Les dernières données disponibles sont conservées.';
-        $('weatherError').classList.remove('hidden');
+        $('weatherError').textContent = 'Impossible d’actualiser la météo. Les dernières données disponibles pour cette source sont conservées.';
       }
+      $('weatherError').classList.remove('hidden');
     } finally {
-      weatherLoadPromise = null;
+      if (requestId === weatherRequestId) {
+        weatherLoadPromise = null;
+        weatherLoadModel = null;
+      }
     }
   })();
 
@@ -239,7 +263,11 @@ function renderWeather(data, model) {
   const current = data.current;
   const [condition, icon] = weatherDescription(current.weather_code);
   const daily = data.daily;
-  const rainRisk = data.hourly.precipitation_probability?.[0] ??
+  const currentHourIndex = current.time
+    ? data.hourly.time.findIndex(time => time >= current.time)
+    : 0;
+  const rainRiskIndex = currentHourIndex >= 0 ? currentHourIndex : 0;
+  const rainRisk = data.hourly.precipitation_probability?.[rainRiskIndex] ??
     daily.precipitation_probability_max?.[0];
 
   $('homeWeather').innerHTML =
@@ -258,7 +286,7 @@ function renderWeather(data, model) {
       metric('Source', sourceLabel(model)) +
     '</div>';
 
-  const nowIndex = data.hourly.time.findIndex(time => new Date(time) >= new Date());
+  const nowIndex = currentHourIndex;
   const hourlyStart = nowIndex >= 0 ? nowIndex : 0;
   let hourlyCards = '';
   for (let i = hourlyStart; i < Math.min(hourlyStart + 24, data.hourly.time.length); i++) {
@@ -315,7 +343,14 @@ function sourceLabel(model) {
   return 'Meilleur modèle via Open-Meteo';
 }
 
-$('weatherSource').addEventListener('change', () => loadWeather(true));
+$('weatherSource').addEventListener('change', () => {
+  if (weatherData && weatherData.model !== $('weatherSource').value) {
+    weatherData = null;
+    $('homeWeather').innerHTML = '<span>Chargement de la météo…</span>';
+    $('weatherDetail').innerHTML = '';
+  }
+  loadWeather(true);
+});
 $('refreshWeather').addEventListener('click', () => loadWeather(true));
 
 drawCalendar();
